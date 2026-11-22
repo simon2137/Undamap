@@ -34,6 +34,8 @@ const logger = getLogger('shell');
 const TABS: string[] = ['Floor plan', 'Heat maps', 'Survey points', 'Settings'];
 const TAB_IDS: string[] = ['floorplan', 'heatmaps', 'points', 'settings'];
 const GITHUB_URL: string = 'https://github.com/hnykda/wifi-heatmapper';
+/** the web app shows the plan filter once there are more plans than this */
+const PLAN_FILTER_THRESHOLD: number = 6;
 
 /** lucide's Moon (light theme shows it: "switch to dark"). */
 const MOON_PATH: string = 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z';
@@ -54,6 +56,7 @@ export struct AppShell {
   @StorageLink('tab') @Watch('onChanged') tab: number = 0;
   @StorageLink('dark') @Watch('onChanged') dark: boolean = false;
   @State private pickerOpen: boolean = false;
+  @State private planFilter: string = '';
   @State private modeOpen: boolean = false;
   @State private aboutOpen: boolean = false;
   @State private helpOpen: boolean = false;
@@ -496,9 +499,20 @@ export struct AppShell {
           .borderColor(palette().input)
           .backgroundColor(palette().surface)
           .onClick(() => {
+            this.planFilter = '';
             this.pickerOpen = !this.pickerOpen;
           })
-          .bindMenu(this.pickerMenu)
+          .bindPopup(this.pickerOpen, {
+            builder: this.pickerPopup,
+            placement: Placement.Bottom,
+            popupColor: palette().popover,
+            enableArrow: false,
+            onStateChange: (event) => {
+              if (!event.isVisible) {
+                this.pickerOpen = false;
+              }
+            },
+          })
           AppButton({
             label: this.uploading ? 'Uploading' : 'Upload your floor plan',
             variant: 'outline',
@@ -586,22 +600,114 @@ export struct AppShell {
     .margin({ bottom: 24 })
   }
 
-  @Builder
-  private pickerMenu() {
-    Menu() {
-      // the plans first, the current one ticked, then the upload entry
-      ForEach(AppStore.media, (name: string) => {
-        MenuItem({ content: AppStore.surveyName === name ? `\u2713  ${name}` : `    ${name}` })
-          .onClick(() => {
-            AppStore.flushSettings();
-            AppStore.setFloorplan(name);
-          })
-      }, (name: string) => name)
-      MenuItem({ content: 'Upload an image' })
-        .onClick(() => {
-          this.upload();
-        })
+  /** the plan names that match the filter field */
+  private filteredPlans(): string[] {
+    const query: string = this.planFilter.trim().toLowerCase();
+    const out: string[] = [];
+    for (const name of AppStore.media) {
+      if (query === '' || name.toLowerCase().indexOf(query) !== -1) {
+        out.push(name);
+      }
     }
+    return out;
+  }
+
+  /**
+   * The floor plan picker. The web app opens a dropdown with a filter field
+   * once there are more than six plans, the plans below it (the current one
+   * ticked) and "Upload an image" last; a plain ArkUI menu cannot hold the
+   * field, so this is a custom popup with the same content.
+   */
+  @Builder
+  private pickerPopup() {
+    Column({ space: 2 }) {
+      if (AppStore.media.length > PLAN_FILTER_THRESHOLD) {
+        TextInput({ text: this.planFilter, placeholder: 'Filter' })
+          .height(32)
+          .width('100%')
+          .fontSize(TEXT_SM)
+          .fontColor(palette().foreground)
+          .placeholderColor(palette().mutedForeground)
+          .backgroundColor(palette().background)
+          .borderRadius(6)
+          .borderWidth(1)
+          .borderColor(palette().input)
+          .padding({ left: 8, right: 8 })
+          .margin({ bottom: 4 })
+          .onChange((value: string) => {
+            this.planFilter = value;
+          })
+      }
+      Scroll() {
+        Column({ space: 1 }) {
+          if (this.filteredPlans().length === 0) {
+            Text('No floor plans match.')
+              .fontSize(TEXT_SM)
+              .fontColor(palette().mutedForeground)
+              .padding({ left: 8, right: 8, top: 12, bottom: 12 })
+              .width('100%')
+          }
+          ForEach(this.filteredPlans(), (name: string) => {
+            Row({ space: 8 }) {
+              if (AppStore.surveyName === name) {
+                AppIcon({ symbol: 'sys.symbol.checkmark', iconSize: 16, color: palette().brand })
+              } else {
+                Text('')
+                  .width(16)
+                  .height(16)
+              }
+              Text(name)
+                .fontSize(TEXT_SM)
+                .fontColor(palette().popoverForeground)
+                .fontWeight(AppStore.surveyName === name ? FontWeight.Medium : FontWeight.Normal)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1)
+            }
+            .width('100%')
+            .height(32)
+            .padding({ left: 8, right: 8 })
+            .borderRadius(4)
+            .onClick(() => {
+              AppStore.flushSettings();
+              AppStore.setFloorplan(name);
+              this.pickerOpen = false;
+            })
+          }, (name: string) => name)
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .constraintSize({ maxHeight: 320 })
+      .scrollBar(BarState.Auto)
+      .align(Alignment.Top)
+
+      Divider()
+        .color(palette().border)
+        .margin({ top: 4, bottom: 4 })
+
+      Row({ space: 8 }) {
+        AppIcon({
+          path: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M17 8l-5-5-5 5 M12 3v12',
+          iconSize: 16,
+          color: palette().mutedForeground,
+        })
+        Text('Upload an image')
+          .fontSize(TEXT_SM)
+          .fontColor(palette().popoverForeground)
+      }
+      .width('100%')
+      .height(32)
+      .padding({ left: 8, right: 8 })
+      .borderRadius(4)
+      .onClick(() => {
+        this.pickerOpen = false;
+        this.upload();
+      })
+    }
+    .width(288)
+    .padding(4)
+    .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
