@@ -65,12 +65,36 @@ export struct AppShell {
 
   private toastTimer: number = -1;
 
+  /**
+   * The survey strip shows values from a plain store, which ArkUI cannot
+   * observe; these mirrors are refreshed on every revision so the strip
+   * repaints when the survey changes.
+   */
+  @State private labelPlan: string = '';
+  @State private labelMode: string = 'Signal only';
+  @State private labelSpeedProblem: string = '';
+  @State private labelPoints: string = 'none yet';
+  @State private labelLastMeasured: number = 0;
+  /** the tab badge: a state mirror, so it repaints with the survey */
+  @State private labelBadge: number = 0;
+
   aboutToAppear(): void {
     this.onToast();
+    this.refreshBar();
   }
 
   onChanged(): void {
-    // nothing to do: the tab and survey bar read AppStore directly
+    this.refreshBar();
+  }
+
+  private refreshBar(): void {
+    const name: string = AppStore.surveyName;
+    this.labelPlan = name !== '' ? name : 'Choose a floor plan';
+    this.labelMode = this.modeText();
+    this.labelSpeedProblem = this.speedProblem();
+    this.labelPoints = this.pointsText();
+    this.labelLastMeasured = this.lastMeasured();
+    this.labelBadge = this.pointCount();
   }
 
   onToast(): void {
@@ -422,7 +446,7 @@ export struct AppShell {
         .fontSize(TEXT_SM)
         .fontColor(this.tab === index ? palette().foreground : palette().mutedForeground)
       if (index === 2 && this.rev >= 0 && this.pointCount() > 0) {
-        Text(String(this.pointCount()))
+        Text(String(this.labelBadge))
           .fontSize(TEXT_XS)
           .fontColor(palette().secondaryForeground)
           .backgroundColor(palette().secondary)
@@ -444,6 +468,12 @@ export struct AppShell {
   @Builder
   private surveyBar() {
     Column({ space: 12 }) {
+      // reading the revision keeps this builder in step with the survey
+      Text('')
+        .fontSize(0)
+        .width(0)
+        .height(0)
+        .id('survey-bar-' + this.rev)
       Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
         // floor plan
         Row({ space: 8 }) {
@@ -451,7 +481,7 @@ export struct AppShell {
             .fontSize(TEXT_SM)
             .fontColor(palette().mutedForeground)
           Row({ space: 8 }) {
-            Text(AppStore.surveyName !== '' ? AppStore.surveyName : 'Choose a floor plan')
+            Text(this.labelPlan)
               .fontSize(TEXT_SM)
               .fontColor(palette().foreground)
               .maxLines(1)
@@ -486,7 +516,7 @@ export struct AppShell {
             .fontSize(TEXT_SM)
             .fontColor(palette().mutedForeground)
           Row({ space: 8 }) {
-            Text(this.modeText())
+            Text(this.labelMode)
               .fontSize(TEXT_SM)
               .fontColor(palette().foreground)
               .maxLines(1)
@@ -504,10 +534,10 @@ export struct AppShell {
         }
         .margin({ left: 24 })
 
-        if (this.speedProblem() !== '') {
+        if (this.labelSpeedProblem !== '') {
           Row({ space: 6 }) {
             AppIcon({ symbol: 'sys.symbol.exclamationmark_circle', iconSize: 16, color: palette().warning })
-            Text(this.speedProblem())
+            Text(this.labelSpeedProblem)
               .fontSize(TEXT_SM)
               .fontWeight(FontWeight.Medium)
               .fontColor(palette().warning)
@@ -522,7 +552,7 @@ export struct AppShell {
           Text('Points')
             .fontSize(TEXT_SM)
             .fontColor(palette().mutedForeground)
-          Text(this.pointsText())
+          Text(this.labelPoints)
             .fontSize(TEXT_SM)
             .fontWeight(FontWeight.Medium)
             .fontColor(palette().foreground)
@@ -532,12 +562,12 @@ export struct AppShell {
           AppStore.setTab(2);
         })
 
-        if (this.lastMeasured() > 0) {
+        if (this.labelLastMeasured > 0) {
           Row({ space: 8 }) {
             Text('Last measured')
               .fontSize(TEXT_SM)
               .fontColor(palette().mutedForeground)
-            Text(formatDateTime(this.lastMeasured()))
+            Text(formatDateTime(this.labelLastMeasured))
               .fontSize(TEXT_SM)
               .fontColor(palette().foreground)
           }
