@@ -109,10 +109,10 @@ per app start.
 * **The MCP server, the Docker/Linux/macOS/Windows backends, the site and the
   e2e suite are not ported**; they belong to the desktop app. The reference
   source is kept in `reference/upstream` for exactly that reason.
-* **The theme switch is incomplete**: the dark palette is defined and newly
-  built components use it, but the shell and the already-built tab do not
-  repaint on the toggle yet (ArkUI state propagation). The light theme is the
-  default; the toggle is on the list of things still to finish.
+* **The theme switch rebuilds the UI**: ArkUI does not repaint a component tree
+  from a palette read, so switching the theme replaces the shell subtree (the
+  page renders one of two shells). The tab you are on, the survey and the
+  settings survive, since they live in the store; an open dialog closes.
 
 ## Data and privacy
 
