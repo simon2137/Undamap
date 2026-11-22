@@ -1,0 +1,6 @@
+{
+  "name": "libiperf_napi.so",
+  "types": "./index.d.ts",
+  "version": "1.0.0",
+  "description": "Native iperf3 client for WiFi Heatmapper."
+}

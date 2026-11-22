@@ -1,0 +1,1295 @@
+/**
+ * HeatmapsTab.ets - the Heat maps tab: which maps to show, the colour scale
+ * of each, the radius, the reading labels, and the gallery of rendered
+ * maps. Ported from src/components/Heatmaps.tsx.
+ *
+ * Each tile is an ArkUI Canvas at the floor plan's pixel size, scaled down
+ * to the tile width - so the map is composed exactly as the web app's canvas
+ * is, and the downloaded PNG keeps that resolution.
+ */
+import { common } from '@kit.AbilityKit';
+import { util } from '@kit.ArkTS';
+import { componentSnapshot } from '@kit.ArkUI';
+import { image } from '@kit.ImageKit';
+import { AppStore } from '../store/AppStore';
+import { HeatmapScale, SurveyDocument } from '../model/Types';
+import {
+  HeatmapRange,
+  displayUnit,
+  influenceRadius,
+  savedScale,
+} from '../model/HeatmapModel';
+import { HeatmapRender, HeatmapSpec, MapRender } from '../heatmap/HeatmapRender';
+import {
+  AppButton,
+  AppCheckbox,
+  AppSwitch,
+  CheckboxRow,
+  FormRow,
+  HelpDot,
+  IconButton,
+  ModalFrame,
+  NumberField,
+  SectionTitle,
+  SliderRow,
+  TEXT_LG,
+  TEXT_SM,
+  TEXT_XS,
+  palette,
+} from '../components/Ui';
+import { GradientEditor } from '../components/GradientEditor';
+import { saveBinaryFile } from '../common/Files';
+import { formatZoom } from '../model/Format';
+
+const DOWNLOAD_PATH: string =
+  'M12 15V3 M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5';
+
+const METRIC_ORDER: string[] = [
+  'signalStrength', 'snr', 'tcpDownload', 'tcpUpload', 'udpDownload', 'udpUpload',
+];
+
+const PROPERTY_ORDER: string[] = [
+  'bitsPerSecond', 'jitterMs', 'lostPackets', 'retransmits', 'packetsReceived',
+];
+
+export function metricTitle(metric: string): string {
+  switch (metric) {
+    case 'signalStrength':
+      return 'Signal strength';
+    case 'snr':
+      return 'Signal-to-noise ratio';
+    case 'tcpDownload':
+      return 'Download speed';
+    case 'tcpUpload':
+      return 'Upload speed';
+    case 'udpDownload':
+      return 'Fixed-rate download (UDP)';
+    default:
+      return 'Fixed-rate upload (UDP)';
+  }
+}
+
+export function propertyTitle(property: string): string {
+  switch (property) {
+    case 'bitsPerSecond':
+      return 'Speed (Mbps)';
+    case 'jitterMs':
+      return 'Jitter, delay variation (ms)';
+    case 'lostPackets':
+      return 'Lost packets';
+    case 'retransmits':
+      return 'Resent data (retransmits)';
+    case 'packetsReceived':
+      return 'Packets received';
+    default:
+      return 'Signal';
+  }
+}
+
+function propertyNote(property: string): string {
+  switch (property) {
+    case 'jitterMs':
+    case 'lostPackets':
+    case 'packetsReceived':
+      return 'fixed rate';
+    case 'retransmits':
+      return 'download';
+    default:
+      return '';
+  }
+}
+
+function singleMapProperty(metric: string): string {
+  if (metric === 'signalStrength' || metric === 'snr') {
+    return metric;
+  }
+  return '';
+}
+
+function availableProperties(metric: string): string[] {
+  switch (metric) {
+    case 'tcpDownload':
+      return ['bitsPerSecond', 'retransmits'];
+    case 'tcpUpload':
+      return ['bitsPerSecond'];
+    case 'udpDownload':
+    case 'udpUpload':
+      return ['bitsPerSecond', 'jitterMs', 'lostPackets', 'packetsReceived'];
+    default:
+      return [];
+  }
+}
+
+export function speedMapTitle(metric: string, property: string): string {
+  if (property === 'bitsPerSecond') {
+    return `${metricTitle(metric)} (Mbps)`;
+  }
+  return `${metricTitle(metric)}: ${propertyTitle(property).toLowerCase()}`;
+}
+
+function scaleTitle(property: string): string {
+  if (property === 'signalStrength') {
+    return 'Signal strength (%)';
+  }
+  if (property === 'snr') {
+    return 'Signal-to-noise ratio (dB)';
+  }
+  return propertyTitle(property);
+}
+
+@Component
+struct ScaleControl {
+  @Prop spec: HeatmapSpec = { key: '', metric: '', property: '', title: '' };
+  @Prop saved: HeatmapScale | undefined = undefined;
+  @Prop automatic: HeatmapRange = { min: 0, max: 100 };
+  onChange: (scale: HeatmapScale) => void = () => {};
+
+  @State private minDraft: string = '';
+  @State private maxDraft: string = '';
+  @State private fixed: boolean = false;
+  private seeded: string = '';
+
+  aboutToAppear(): void {
+    this.seed();
+  }
+
+  private seed(): void {
+    const saved: HeatmapScale | undefined = this.saved;
+    let enabled: boolean = false;
+    let current: HeatmapRange = this.automatic;
+    if (saved !== undefined && saved !== null) {
+      enabled = saved.enabled;
+      current = { min: saved.min, max: saved.max };
+    }
+    const key: string = `${current.min}:${current.max}:${enabled}`;
+    if (key !== this.seeded) {
+      this.seeded = key;
+      this.minDraft = String(current.min);
+      this.maxDraft = String(current.max);
+      this.fixed = enabled;
+    }
+  }
+
+  build() {
+    Column({ space: 8 }) {
+      Row() {
+        Text(scaleTitle(this.spec.property))
+          .fontSize(TEXT_SM)
+          .fontColor(palette().foreground)
+          .layoutWeight(1)
+        AppButton({
+          label: this.fixed ? 'Fixed' : 'Auto',
+          small: true,
+          variant: this.fixed ? 'default' : 'outline',
+          onTap: () => {
+            const next: boolean = !this.fixed;
+            this.fixed = next;
+            this.onChange({
+              min: this.automatic.min,
+              max: this.automatic.max,
+              enabled: next,
+            });
+            this.seed();
+          },
+        })
+      }
+      .width('100%')
+
+      if (this.fixed) {
+        Row({ space: 8 }) {
+          Column({ space: 2 }) {
+            Text('Min')
+              .fontSize(TEXT_XS)
+              .fontColor(palette().mutedForeground)
+            NumberField({
+              value: Number(this.minDraft),
+              min: 0,
+              max: 1000000,
+              onCommit: (value: number) => {
+                this.minDraft = String(value);
+                this.commit();
+              },
+            })
+          }
+          .layoutWeight(1)
+          Column({ space: 2 }) {
+            Text('Max')
+              .fontSize(TEXT_XS)
+              .fontColor(palette().mutedForeground)
+            NumberField({
+              value: Number(this.maxDraft),
+              min: 0,
+              max: 1000000,
+              onCommit: (value: number) => {
+                this.maxDraft = String(value);
+                this.commit();
+              },
+            })
+          }
+          .layoutWeight(1)
+          Text(displayUnit(this.spec.property))
+            .fontSize(TEXT_XS)
+            .fontColor(palette().mutedForeground)
+            .margin({ top: 14 })
+        }
+        .width('100%')
+      }
+    }
+    .width('100%')
+  }
+
+  private commit(): void {
+    const min: number = Number(this.minDraft);
+    const max: number = Number(this.maxDraft);
+    if (Number.isFinite(min) && Number.isFinite(max) && min >= 0 && max > min) {
+      this.onChange({ min: min, max: max, enabled: true });
+    }
+  }
+}
+
+@Component
+struct EmptyTile {
+  @Prop title: string = '';
+  @Prop body: string = '';
+
+  build() {
+    Column() {
+      Text(this.title)
+        .fontSize(TEXT_SM)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(palette().foreground)
+      Text(this.body)
+        .fontSize(TEXT_SM)
+        .fontColor(palette().mutedForeground)
+        .margin({ top: 4 })
+    }
+    .alignItems(HorizontalAlign.Start)
+    .justifyContent(FlexAlign.End)
+    .padding(16)
+    .width('100%')
+    .aspectRatio(4 / 3)
+    .borderRadius(8)
+    .borderWidth(1)
+    .borderStyle(BorderStyle.Dashed)
+    .borderColor(palette().border)
+  }
+}
+
+/** One map tile: a Canvas at the plan's pixel size, scaled to the tile. */
+@Component
+struct HeatmapTileView {
+  @Prop item: MapRender = {
+    spec: { key: '', metric: '', property: '', title: '' },
+    title: '',
+    basePath: '',
+    png: null,
+    geometry: { w: 0, h: 0, fontPx: 0, legendBar: 0, legendWidth: 0, captionH: 0, margin: 0, outW: 0, outH: 0 },
+    data: [],
+    range: null,
+    count: 0,
+    error: '',
+  };
+  @Prop asPercentage: boolean = true;
+  @Prop showControls: boolean = true;
+  onEnlarge: () => void = () => {};
+  @StorageLink('rev') @Watch('onChanged') rev: number = 0;
+  @State private canvasW: number = 0;
+  @State private canvasH: number = 0;
+
+  private ctx: CanvasRenderingContext2D =
+    new CanvasRenderingContext2D(new RenderingContextSettings(true));
+
+  onChanged(): void {
+    this.redraw();
+  }
+
+  private redraw(): void {
+    const doc: SurveyDocument | null = AppStore.doc;
+    if (doc === null || this.item.geometry.outW <= 0 || this.canvasW <= 0) {
+      return;
+    }
+    HeatmapRender.drawAll(this.ctx, doc, this.item, this.asPercentage, this.canvasW, this.canvasH);
+  }
+
+  /** The composed map as a PNG, saved where the user chooses. */
+  private async savePng(): Promise<void> {
+    try {
+      // the composed tile: plan, heat, labels, legend and caption
+      const snapshot: image.PixelMap = await componentSnapshot.get('heatmap-' + this.item.spec.key);
+      const packer = image.createImagePacker();
+      const data: ArrayBuffer = await packer.packing(snapshot, { format: 'image/png', quality: 100 });
+      packer.release();
+      snapshot.release();
+      const context = getContext(this) as common.UIAbilityContext;
+      const name: string = this.item.title.replace(/[^\w]+/g, '_') + '.png';
+      await saveBinaryFile(context, name, new Uint8Array(data), 'image/png');
+    } catch (e) {
+      AppStore.toast(`Could not save the image: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      if (this.item.basePath !== '') {
+        Image('file://' + this.item.basePath)
+          .width('100%')
+          .height('100%')
+          .objectFit(ImageFit.Fill)
+          .interpolation(ImageInterpolation.High)
+      }
+      Canvas(this.ctx)
+        .width('100%')
+        .height('100%')
+        .onReady(() => {
+          this.redraw();
+        })
+
+      if (this.showControls) {
+        Row({ space: 4 }) {
+          IconButton({
+            path: 'M8 3H5a2 2 0 0 0-2 2v3 M16 3h3a2 2 0 0 1 2 2v3 M8 21H5a2 2 0 0 1-2-2v-3 M16 21h3a2 2 0 0 0 2-2v-3',
+            buttonSize: 28,
+            iconSize: 14,
+            bg: palette().popover,
+            bordered: true,
+            onTap: () => {
+              this.onEnlarge();
+            },
+          })
+          IconButton({
+            path: DOWNLOAD_PATH,
+            buttonSize: 28,
+            iconSize: 14,
+            bg: palette().popover,
+            bordered: true,
+            onTap: () => {
+              this.savePng();
+            },
+          })
+        }
+        .padding(8)
+        .position({ x: 0, y: 0 })
+      }
+    }
+    .width('100%')
+    .aspectRatio(this.item.geometry.outW > 0 && this.item.geometry.outH > 0
+      ? this.item.geometry.outW / this.item.geometry.outH : 4 / 3)
+    .clip(true)
+    .borderRadius(8)
+    .borderWidth(1)
+    .borderColor(palette().border)
+    .backgroundColor('#FFFFFF')
+    .id('heatmap-' + this.item.spec.key)
+    .onAreaChange((oldValue: Area, newValue: Area) => {
+      const width: number = Number(newValue.width);
+      const height: number = Number(newValue.height);
+      if (width > 0 && height > 0) {
+        this.canvasW = width;
+        this.canvasH = height;
+        this.redraw();
+      }
+    })
+  }
+}
+
+@Component
+export struct HeatmapsTab {
+  @State private selectedMetrics: string[] = ['signalStrength'];
+  @State private selectedProperties: string[] = ['bitsPerSecond'];
+  @State private asPercentage: boolean = true;
+  @State private rendered: MapRender[] = [];
+  @State private rendering: boolean = false;
+  @State private scalesOpen: boolean = false;
+  @State private showLook: boolean = false;
+  @State private enlargedKey: string = '';
+  @State private pointColorDraft: string = '';
+  @StorageLink('rev') @Watch('onStoreChanged') rev: number = 0;
+
+  private renderSeq: number = 0;
+  private scheduleTimer: number = -1;
+  private renderedDocStamp: string = '';
+
+  aboutToAppear(): void {
+    this.scheduleRender();
+  }
+
+  onStoreChanged(): void {
+    this.scheduleRender();
+  }
+
+  private doc(): SurveyDocument | null {
+    return AppStore.doc;
+  }
+
+  private pointsSignature(): string {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return '';
+    }
+    const parts: string[] = [];
+    parts.push(String(doc.surveyPoints.length));
+    parts.push(String(doc.dimensions.width));
+    parts.push(String(doc.dimensions.height));
+    parts.push(doc.floorplanImageName);
+    parts.push(JSON.stringify(doc.gradient));
+    parts.push(String(doc.radiusDivider));
+    parts.push(String(doc.minOpacity));
+    parts.push(String(doc.maxOpacity));
+    parts.push(String(doc.showPointValues));
+    parts.push(String(doc.pointValueScale));
+    parts.push(String(doc.pointValueOpacity));
+    parts.push(doc.pointValueColor);
+    parts.push(JSON.stringify(doc.accessPoints));
+    parts.push(JSON.stringify(doc.heatmapRanges));
+    parts.push(this.asPercentage ? '1' : '0');
+    parts.push(this.selectedMetrics.join(','));
+    parts.push(this.selectedProperties.join(','));
+    for (const p of doc.surveyPoints) {
+      parts.push(`${p.id}:${p.isEnabled ? 1 : 0}:${p.x}:${p.y}:${p.wifiData.signalStrength}`);
+    }
+    return parts.join('|');
+  }
+
+  private scheduleRender(): void {
+    if (this.scheduleTimer !== -1) {
+      clearTimeout(this.scheduleTimer);
+    }
+    this.scheduleTimer = setTimeout((): void => {
+      this.scheduleTimer = -1;
+      this.renderNow();
+    }, 40);
+  }
+
+  private wantedMaps(): HeatmapSpec[] {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return [];
+    }
+    const out: HeatmapSpec[] = [];
+    for (const metric of this.selectedMetrics) {
+      const single: string = singleMapProperty(metric);
+      if (single !== '') {
+        if (single === 'snr' && !this.hasNoise()) {
+          continue;
+        }
+        out.push({ key: single, metric: metric, property: single, title: metricTitle(metric) });
+        continue;
+      }
+      if (!this.hasSpeed()) {
+        continue;
+      }
+      for (const property of this.selectedProperties) {
+        if (availableProperties(metric).indexOf(property) === -1) {
+          continue;
+        }
+        out.push({
+          key: `${metric}-${property}`,
+          metric: metric,
+          property: property,
+          title: speedMapTitle(metric, property),
+        });
+      }
+    }
+    return out;
+  }
+
+  private async renderNow(): Promise<void> {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return;
+    }
+    const signature: string = this.pointsSignature();
+    if (signature === this.renderedDocStamp && this.rendered.length > 0) {
+      return;
+    }
+    const seq: number = this.renderSeq + 1;
+    this.renderSeq = seq;
+    this.rendering = true;
+    const wanted: HeatmapSpec[] = this.wantedMaps();
+    const results: MapRender[] = [];
+    for (const spec of wanted) {
+      const prepared: MapRender = await HeatmapRender.prepare(doc, spec, this.asPercentage);
+      if (seq !== this.renderSeq) {
+        return;
+      }
+      results.push(prepared);
+    }
+    if (seq !== this.renderSeq) {
+      return;
+    }
+    this.rendered = results;
+    this.renderedDocStamp = signature;
+    this.rendering = false;
+  }
+
+  private toggleMetric(metric: string): void {
+    const next: string[] = [];
+    const has: boolean = this.selectedMetrics.indexOf(metric) !== -1;
+    for (const m of METRIC_ORDER) {
+      if (m === metric) {
+        if (!has) {
+          next.push(m);
+        }
+      } else if (this.selectedMetrics.indexOf(m) !== -1) {
+        next.push(m);
+      }
+    }
+    this.selectedMetrics = next;
+    this.scheduleRender();
+  }
+
+  private toggleProperty(property: string): void {
+    const next: string[] = [];
+    const has: boolean = this.selectedProperties.indexOf(property) !== -1;
+    for (const p of PROPERTY_ORDER) {
+      if (p === property) {
+        if (!has) {
+          next.push(p);
+        }
+      } else if (this.selectedProperties.indexOf(p) !== -1) {
+        next.push(p);
+      }
+    }
+    this.selectedProperties = next;
+    this.scheduleRender();
+  }
+
+  private updateScale(key: string, scale: HeatmapScale): void {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return;
+    }
+    const ranges: Record<string, HeatmapScale> = {};
+    for (const k of Object.keys(doc.heatmapRanges)) {
+      ranges[k] = doc.heatmapRanges[k];
+    }
+    ranges[key] = scale;
+    AppStore.patchSettings({ heatmapRanges: ranges });
+    AppStore.flushSettings();
+  }
+
+  private hasNoise(): boolean {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return false;
+    }
+    return doc.surveyPoints.some((p): boolean => {
+      return p.wifiData.noise !== undefined && p.wifiData.noise !== null &&
+        p.wifiData.noise < 0 && p.wifiData.rssi !== 0;
+    });
+  }
+
+  private hasSpeed(): boolean {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return false;
+    }
+    return doc.surveyPoints.some((p): boolean => {
+      return p.iperfData.tcpDownload !== null || p.iperfData.tcpUpload !== null ||
+        p.iperfData.udpDownload !== null || p.iperfData.udpUpload !== null;
+    });
+  }
+
+  private pointCount(): number {
+    const doc: SurveyDocument | null = this.doc();
+    return doc === null ? 0 : doc.surveyPoints.length;
+  }
+
+  private pointsUsedText(): string {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return '';
+    }
+    const total: number = doc.surveyPoints.length;
+    let enabled: number = 0;
+    for (const p of doc.surveyPoints) {
+      if (p.isEnabled) {
+        enabled++;
+      }
+    }
+    const plural: string = total === 1 ? '' : 's';
+    return `${enabled} of ${total} point${plural} used${this.rendering ? ', rendering' : ''}`;
+  }
+
+  private anyIperfSelected(): boolean {
+    for (const metric of this.selectedMetrics) {
+      if (singleMapProperty(metric) === '') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private mapsOfMetric(metric: string): HeatmapSpec[] {
+    const out: HeatmapSpec[] = [];
+    const single: string = singleMapProperty(metric);
+    if (single !== '') {
+      if (single === 'snr' && !this.hasNoise()) {
+        return out;
+      }
+      out.push({ key: single, metric: metric, property: single, title: metricTitle(metric) });
+      return out;
+    }
+    if (!this.hasSpeed()) {
+      return out;
+    }
+    for (const property of this.selectedProperties) {
+      if (availableProperties(metric).indexOf(property) !== -1) {
+        out.push({
+          key: `${metric}-${property}`,
+          metric: metric,
+          property: property,
+          title: speedMapTitle(metric, property),
+        });
+      }
+    }
+    return out;
+  }
+
+  private automaticRange(spec: HeatmapSpec): HeatmapRange {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return { min: 0, max: 100 };
+    }
+    return HeatmapRender.automaticRange(doc, spec);
+  }
+
+  private savedScaleOfKey(key: string): HeatmapScale | undefined {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return undefined;
+    }
+    return savedScale(doc, key);
+  }
+
+  private radiusValue(): number {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return 100;
+    }
+    const radius = influenceRadius(doc);
+    return doc.radiusDivider !== null ? doc.radiusDivider : radius.radius;
+  }
+
+  private radiusReadout(): string {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return '';
+    }
+    const radius = influenceRadius(doc);
+    return radius.automatic ? `${radius.radius} px (auto)` : `${Math.round(radius.radius)} px`;
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Text('')
+        .fontSize(0)
+        .width(0)
+        .height(0)
+        .id('rev-' + this.rev)
+
+      Column({ space: 16 }) {
+        Column({ space: 2 }) {
+          Text('Heat maps')
+            .fontSize(TEXT_LG)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(palette().foreground)
+          Text('Adjust the radius until the spots grow together, then download the maps you need.')
+            .fontSize(TEXT_SM)
+            .fontColor(palette().mutedForeground)
+        }
+        .alignItems(HorizontalAlign.Start)
+        .width('100%')
+
+        Row({ space: 24 }) {
+          Scroll() {
+            Column({ space: 20 }) {
+              this.showBlock()
+              if (this.anyIperfSelected()) {
+                this.propertyBlock()
+              }
+              this.colourScalesBlock()
+              AppButton({
+                label: 'Colours and opacity',
+                variant: 'outline',
+                small: true,
+                iconSymbol: 'sys.symbol.wand_and_stars',
+                onTap: () => {
+                  this.showLook = true;
+                },
+              })
+              this.labelsBlock()
+              this.radiusBlock()
+              if (this.selectedMetrics.indexOf('signalStrength') !== -1) {
+                Row({ space: 10 }) {
+                  AppCheckbox({
+                    checked: this.asPercentage,
+                    onToggle: (value: boolean) => {
+                      this.asPercentage = value;
+                      this.scheduleRender();
+                    },
+                  })
+                  Text(this.asPercentage ? 'Signal legend in percent' : 'Signal legend in dBm')
+                    .fontSize(TEXT_SM)
+                    .fontColor(palette().foreground)
+                }
+                .width('100%')
+              }
+              Text(this.pointsUsedText())
+                .fontSize(TEXT_XS)
+                .fontColor(palette().mutedForeground)
+            }
+            .alignItems(HorizontalAlign.Start)
+            .width('100%')
+          }
+          .width(256)
+          .align(Alignment.TopStart)
+          .scrollBar(BarState.Off)
+          .constraintSize({ maxHeight: '100%' })
+
+          Column({ space: 16 }) {
+            this.gallery()
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Top)
+        .layoutWeight(1)
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+
+      ModalFrame({
+        visible: this.showLook,
+        title: 'Heat map colours',
+        description: 'Green is good. The signal scale runs from 0% (no signal, -100 dBm) to 100% (-40 dBm). Speed maps use the same colours across their own range, or a fixed one set under Colour scales.',
+        maxWidth: 576,
+        onClose: () => {
+          this.showLook = false;
+          AppStore.flushSettings();
+        },
+      }) {
+        Column({ space: 16 }) {
+          FormRow({ label: 'Colour stops' }) {
+            GradientEditor({
+              gradient: this.doc() !== null ? (this.doc() as SurveyDocument).gradient : {},
+              onChange: (gradient: Record<string, string>) => {
+                AppStore.patchSettings({ gradient: gradient });
+                this.scheduleRender();
+              },
+            })
+          }
+          Row({ space: 16 }) {
+            FormRow({
+              label: 'Opacity at strongest',
+              help: 'How much the heat map covers the floor plan where the signal is strongest. 0 is invisible, 1 is solid.',
+            }) {
+              NumberField({
+                value: this.doc() !== null ? (this.doc() as SurveyDocument).maxOpacity : 0.7,
+                min: 0,
+                max: 1,
+                step: 0.1,
+                onCommit: (value: number) => {
+                  AppStore.patchSettings({ maxOpacity: value });
+                  this.scheduleRender();
+                },
+              })
+            }
+            FormRow({ label: 'Opacity at weakest', help: 'Opacity where the signal is weakest.' }) {
+              NumberField({
+                value: this.doc() !== null ? (this.doc() as SurveyDocument).minOpacity : 0.2,
+                min: 0,
+                max: 1,
+                step: 0.1,
+                onCommit: (value: number) => {
+                  AppStore.patchSettings({ minOpacity: value });
+                  this.scheduleRender();
+                },
+              })
+            }
+          }
+          .width('100%')
+        }
+        .alignItems(HorizontalAlign.Start)
+        .width('100%')
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .bindContentCover(this.enlargedKey !== '', this.enlargeBuilder(), {
+      modalTransition: ModalTransition.DEFAULT,
+      onDisappear: () => {
+        this.enlargedKey = '';
+      },
+    })
+  }
+
+  @Builder
+  private showBlock() {
+    Column({ space: 2 }) {
+      SectionTitle({ title: 'Show' })
+      CheckboxRow({
+        label: 'Signal strength',
+        checked: this.selectedMetrics.indexOf('signalStrength') !== -1,
+        onToggle: () => {
+          this.toggleMetric('signalStrength');
+        },
+      })
+      CheckboxRow({
+        label: 'Signal-to-noise ratio',
+        checked: this.selectedMetrics.indexOf('snr') !== -1,
+        disabled: !this.hasNoise(),
+        onToggle: () => {
+          this.toggleMetric('snr');
+        },
+      })
+      if (!this.hasNoise() && this.pointCount() > 0) {
+        Text('Signal-to-noise ratio needs noise readings. macOS and some Linux Wi-Fi drivers report them; Windows does not.')
+          .fontSize(TEXT_XS)
+          .fontColor(palette().mutedForeground)
+          .margin({ top: 4 })
+      }
+      if (this.hasSpeed()) {
+        Text('Speed')
+          .fontSize(TEXT_XS)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(palette().mutedForeground)
+          .margin({ top: 12, bottom: 4 })
+        CheckboxRow({
+          label: metricTitle('tcpDownload'),
+          checked: this.selectedMetrics.indexOf('tcpDownload') !== -1,
+          onToggle: () => {
+            this.toggleMetric('tcpDownload');
+          },
+        })
+        CheckboxRow({
+          label: metricTitle('tcpUpload'),
+          checked: this.selectedMetrics.indexOf('tcpUpload') !== -1,
+          onToggle: () => {
+            this.toggleMetric('tcpUpload');
+          },
+        })
+        CheckboxRow({
+          label: metricTitle('udpDownload'),
+          checked: this.selectedMetrics.indexOf('udpDownload') !== -1,
+          onToggle: () => {
+            this.toggleMetric('udpDownload');
+          },
+        })
+        CheckboxRow({
+          label: metricTitle('udpUpload'),
+          checked: this.selectedMetrics.indexOf('udpUpload') !== -1,
+          onToggle: () => {
+            this.toggleMetric('udpUpload');
+          },
+        })
+      } else if (this.pointCount() > 0) {
+        Text() {
+          if (this.doc() !== null && (this.doc() as SurveyDocument).measureSpeed) {
+            Span('Speed maps appear once a point has a speed reading. None has one yet: check the speed setup in ')
+          } else {
+            Span('This survey measures signal only. To add speed maps, choose Signal and speed in ')
+          }
+          Span('Settings')
+            .fontColor(palette().brand)
+          Span('.')
+        }
+        .fontSize(TEXT_XS)
+        .fontColor(palette().mutedForeground)
+        .margin({ top: 12 })
+        .onClick(() => {
+          AppStore.setTab(3);
+        })
+      }
+    }
+    .alignItems(HorizontalAlign.Start)
+    .width('100%')
+  }
+
+  @Builder
+  private propertyBlock() {
+    Column({ space: 2 }) {
+      SectionTitle({ title: 'Speed detail' })
+      CheckboxRow({
+        label: propertyTitle('bitsPerSecond'),
+        checked: this.selectedProperties.indexOf('bitsPerSecond') !== -1,
+        onToggle: () => {
+          this.toggleProperty('bitsPerSecond');
+        },
+      })
+      CheckboxRow({
+        label: propertyTitle('jitterMs'),
+        note: propertyNote('jitterMs'),
+        checked: this.selectedProperties.indexOf('jitterMs') !== -1,
+        onToggle: () => {
+          this.toggleProperty('jitterMs');
+        },
+      })
+      CheckboxRow({
+        label: propertyTitle('lostPackets'),
+        note: propertyNote('lostPackets'),
+        checked: this.selectedProperties.indexOf('lostPackets') !== -1,
+        onToggle: () => {
+          this.toggleProperty('lostPackets');
+        },
+      })
+      CheckboxRow({
+        label: propertyTitle('retransmits'),
+        note: propertyNote('retransmits'),
+        checked: this.selectedProperties.indexOf('retransmits') !== -1,
+        onToggle: () => {
+          this.toggleProperty('retransmits');
+        },
+      })
+      CheckboxRow({
+        label: propertyTitle('packetsReceived'),
+        note: propertyNote('packetsReceived'),
+        checked: this.selectedProperties.indexOf('packetsReceived') !== -1,
+        onToggle: () => {
+          this.toggleProperty('packetsReceived');
+        },
+      })
+    }
+    .alignItems(HorizontalAlign.Start)
+    .width('100%')
+  }
+
+  @Builder
+  private colourScalesBlock() {
+    Column({ space: 8 }) {
+      Row() {
+        Text('Colour scales')
+          .fontSize(TEXT_SM)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(palette().foreground)
+        Blank()
+        SymbolGlyph($r('sys.symbol.chevron_down'))
+          .fontSize(16)
+          .fontColor([palette().mutedForeground])
+          .rotate({ angle: this.scalesOpen ? 180 : 0 })
+      }
+      .width('100%')
+      .onClick(() => {
+        this.scalesOpen = !this.scalesOpen;
+      })
+
+      if (this.scalesOpen) {
+        Column({ space: 16 }) {
+          if (this.mapsOfMetric('signalStrength').length > 0 && this.selectedMetrics.indexOf('signalStrength') !== -1) {
+            this.scaleGroup('signalStrength')
+          }
+          if (this.selectedMetrics.indexOf('snr') !== -1 && this.mapsOfMetric('snr').length > 0) {
+            this.scaleGroup('snr')
+          }
+          if (this.selectedMetrics.indexOf('tcpDownload') !== -1) {
+            this.scaleGroup('tcpDownload')
+          }
+          if (this.selectedMetrics.indexOf('tcpUpload') !== -1) {
+            this.scaleGroup('tcpUpload')
+          }
+          if (this.selectedMetrics.indexOf('udpDownload') !== -1) {
+            this.scaleGroup('udpDownload')
+          }
+          if (this.selectedMetrics.indexOf('udpUpload') !== -1) {
+            this.scaleGroup('udpUpload')
+          }
+        }
+        .width('100%')
+        .padding({ top: 8 })
+      }
+    }
+    .alignItems(HorizontalAlign.Start)
+    .width('100%')
+  }
+
+  @Builder
+  private scaleGroup(metric: string) {
+    if (this.mapsOfMetric(metric).length > 0) {
+      Column({ space: 12 }) {
+        Text(metricTitle(metric))
+          .fontSize(TEXT_XS)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(palette().mutedForeground)
+        ForEach(this.mapsOfMetric(metric), (spec: HeatmapSpec) => {
+          ScaleControl({
+            spec: spec,
+            saved: this.savedScaleOfKey(spec.key),
+            automatic: this.automaticRange(spec),
+            onChange: (scale: HeatmapScale) => {
+              this.updateScale(spec.key, scale);
+            },
+          })
+        }, (spec: HeatmapSpec) => spec.key)
+      }
+      .alignItems(HorizontalAlign.Start)
+      .width('100%')
+    }
+  }
+
+  @Builder
+  private labelsBlock() {
+    Column({ space: 8 }) {
+      SectionTitle({ title: 'Labels' })
+      Row({ space: 10 }) {
+        AppSwitch({
+          checked: this.doc() !== null ? (this.doc() as SurveyDocument).showPointValues : false,
+          onToggle: (value: boolean) => {
+            AppStore.patchSettings({ showPointValues: value });
+            AppStore.flushSettings();
+            this.scheduleRender();
+          },
+        })
+        Text('Show readings at points')
+          .fontSize(TEXT_SM)
+          .fontColor(palette().foreground)
+      }
+      .width('100%')
+
+      Text('Put each measurement\'s value on its spot, on the colour of its dot on the floor plan.')
+        .fontSize(TEXT_XS)
+        .fontColor(palette().mutedForeground)
+
+      if (this.doc() !== null && (this.doc() as SurveyDocument).showPointValues) {
+        Column({ space: 12 }) {
+          SliderRow({
+            label: 'Text size',
+            readout: `${this.doc() !== null ? (this.doc() as SurveyDocument).pointValueScale : 75}%`,
+            value: this.doc() !== null ? (this.doc() as SurveyDocument).pointValueScale : 75,
+            min: 40,
+            max: 160,
+            step: 5,
+            onChange: (value: number) => {
+              AppStore.patchSettings({ pointValueScale: Math.round(value) });
+              this.scheduleRender();
+            },
+          })
+          SliderRow({
+            label: 'Background opacity',
+            readout: `${Math.round((this.doc() !== null ? (this.doc() as SurveyDocument).pointValueOpacity : 0.5) * 100)}%`,
+            value: this.doc() !== null ? (this.doc() as SurveyDocument).pointValueOpacity : 0.5,
+            min: 0,
+            max: 1,
+            step: 0.05,
+            onChange: (value: number) => {
+              AppStore.patchSettings({ pointValueOpacity: Math.round(value * 100) / 100 });
+              this.scheduleRender();
+            },
+          })
+          Row({ space: 8 }) {
+            Text('Text colour')
+              .fontSize(TEXT_SM)
+              .fontColor(palette().foreground)
+              .layoutWeight(1)
+            Circle()
+              .width(16)
+              .height(16)
+              .fill(this.doc() !== null ? (this.doc() as SurveyDocument).pointValueColor : '#14181f')
+              .borderWidth(1)
+              .borderColor(palette().border)
+            TextInput({ text: this.doc() !== null ? (this.doc() as SurveyDocument).pointValueColor : '#14181f' })
+              .width(96)
+              .height(32)
+              .fontSize(TEXT_SM)
+              .backgroundColor(palette().surface)
+              .borderRadius(6)
+              .borderWidth(1)
+              .borderColor(palette().input)
+              .onChange((value: string) => {
+                this.pointColorDraft = value;
+              })
+              .onSubmit(() => {
+                if (/^#[0-9a-fA-F]{6}$/.test(this.pointColorDraft.trim())) {
+                  AppStore.patchSettings({ pointValueColor: this.pointColorDraft.trim() });
+                  AppStore.flushSettings();
+                  this.scheduleRender();
+                }
+              })
+          }
+          .width('100%')
+        }
+        .width('100%')
+        .padding({ top: 8 })
+        .border({ width: { top: 1 }, color: palette().border })
+      }
+    }
+    .alignItems(HorizontalAlign.Start)
+    .width('100%')
+  }
+
+  @Builder
+  private radiusBlock() {
+    Column({ space: 6 }) {
+      Row({ space: 6 }) {
+        Text('Radius')
+          .fontSize(TEXT_SM)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(palette().foreground)
+        HelpDot({
+          help: 'How far each measurement reaches. Increase it until neighbouring spots merge into one surface; decrease it to see more detail. The automatic value is based on how spread out your points are.',
+        })
+        Blank()
+        Text(this.radiusReadout())
+          .fontSize(TEXT_SM)
+          .fontColor(palette().mutedForeground)
+      }
+      .width('100%')
+
+      Slider({
+        value: this.radiusValue(),
+        min: 10,
+        max: 800,
+        step: 10,
+        style: SliderStyle.OutSet,
+      })
+        .width('100%')
+        .trackThickness(6)
+        .trackColor(palette().secondary)
+        .selectedColor(palette().brand)
+        .blockColor('#FFFFFF')
+        .blockBorderColor(palette().brand)
+        .blockBorderWidth(2)
+        .blockSize({ width: 16, height: 16 })
+        .onChange((value: number, mode: SliderChangeMode) => {
+          AppStore.patchSettings({ radiusDivider: Math.round(value) });
+          if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
+            AppStore.flushSettings();
+          }
+          this.scheduleRender();
+        })
+
+      if (this.doc() !== null && (this.doc() as SurveyDocument).radiusDivider !== null) {
+        Text('Back to automatic')
+          .fontSize(TEXT_XS)
+          .fontColor(palette().brand)
+          .onClick(() => {
+            AppStore.patchSettings({ radiusDivider: null });
+            AppStore.flushSettings();
+            this.scheduleRender();
+          })
+      }
+    }
+    .alignItems(HorizontalAlign.Start)
+    .width('100%')
+  }
+
+  @Builder
+  private gallery() {
+    Column({ space: 16 }) {
+      if (this.rev >= 0 && this.pointCount() === 0) {
+        EmptyTile({
+          title: 'No measurements yet',
+          body: 'Take a few measurements on the Floor plan tab and the heat maps appear here.',
+        })
+      } else if (this.rendered.length === 0) {
+        Column({ space: 6 }) {
+          Column()
+            .width('100%')
+            .aspectRatio(4 / 3)
+            .borderRadius(8)
+            .borderWidth(1)
+            .borderColor(palette().border)
+            .backgroundColor(palette().muted)
+        }
+        .width('100%')
+      } else {
+        Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
+          ForEach(this.rendered, (item: MapRender) => {
+            Column({ space: 6 }) {
+              if (item.error !== '') {
+                EmptyTile({ title: item.title, body: item.error })
+              } else {
+                HeatmapTileView({
+                  item: item,
+                  asPercentage: this.asPercentage,
+                  showControls: true,
+                  onEnlarge: () => {
+                    this.enlargedKey = item.spec.key;
+                  },
+                })
+              }
+              Row() {
+                Text(item.title)
+                  .fontSize(TEXT_SM)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(palette().foreground)
+                Blank()
+                Text(`${item.count} point${item.count === 1 ? '' : 's'}`)
+                  .fontSize(TEXT_XS)
+                  .fontColor(palette().mutedForeground)
+              }
+              .width('100%')
+            }
+            .width('48%')
+            .margin({ bottom: 16, right: '2%' })
+          }, (item: MapRender) => item.spec.key)
+        }
+        .width('100%')
+      }
+    }
+    .alignItems(HorizontalAlign.Start)
+    .width('100%')
+  }
+
+  @Builder
+  private enlargeBuilder() {
+    Column() {
+      Row() {
+        Text(this.enlargedTitle())
+          .fontSize(TEXT_LG)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(palette().foreground)
+          .layoutWeight(1)
+        IconButton({
+          symbol: 'sys.symbol.xmark',
+          buttonSize: 32,
+          iconSize: 16,
+          color: palette().mutedForeground,
+          onTap: () => {
+            this.enlargedKey = '';
+          },
+        })
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 12, bottom: 8 })
+
+      if (this.enlargedItem() !== undefined) {
+        HeatmapTileView({
+          item: this.enlargedItem() as MapRender,
+          asPercentage: this.asPercentage,
+          showControls: false,
+        })
+          .margin(12)
+      } else {
+        Text('No image to show.')
+          .fontSize(TEXT_SM)
+          .fontColor(palette().mutedForeground)
+          .width('100%')
+          .textAlign(TextAlign.Center)
+          .padding({ top: 40 })
+      }
+    }
+    .width('92%')
+    .height('88%')
+    .justifyContent(FlexAlign.Start)
+    .backgroundColor(palette().popover)
+    .borderRadius(12)
+    .borderWidth(1)
+    .borderColor(palette().border)
+    .shadow({ radius: 24, color: '#33000000', offsetY: 8 })
+  }
+
+  private enlargedTitle(): string {
+    const item: MapRender | undefined = this.enlargedItem();
+    return item !== undefined ? item.title : '';
+  }
+
+  private enlargedItem(): MapRender | undefined {
+    for (const item of this.rendered) {
+      if (item.spec.key === this.enlargedKey) {
+        return item;
+      }
+    }
+    return undefined;
+  }
+}

@@ -1,0 +1,1338 @@
+/**
+ * FloorplanTab.ets - the Floor plan tab: the plan on its dotted plate, the
+ * measurements as dots with their signal, access point markers, zoom and
+ * pan, and the click that starts a measurement. Ported from
+ * src/components/Floorplan.tsx and src/components/ZoomPanViewport.tsx.
+ */
+import { image } from '@kit.ImageKit';
+import { AppStore } from '../store/AppStore';
+import { SurveyStore } from '../store/SurveyStore';
+import { AccessPoint, IperfTestProperty, SurveyDocument, SurveyPoint, WifiResults } from '../model/Types';
+import { SurveyPointPatch } from '../model/Types';
+import {
+  AppButton,
+  AppInput,
+  AppSwitch,
+  AppIcon,
+  HelpDot,
+  IconButton,
+  ModalFrame,
+  TEXT_LG,
+  TEXT_SM,
+  TEXT_XS,
+  palette,
+} from '../components/Ui';
+import { getColorAt, Rgba, rgbaToString } from '../heatmap/Gradient';
+import {
+  accessPointName as apDisplayName,
+  cleanAccessPointNote,
+  cleanPointLabel,
+} from '../model/Schema';
+import {
+  AP_HUES,
+  apHues,
+  apNameFor,
+  formatDateTime,
+  formatMacAddress,
+  formatZoom,
+  newAccessPoint,
+  pointName,
+  snrOf,
+  validNoise,
+} from '../model/Format';
+import { Measurement } from '../wifi/Measurement';
+import { MeasurementPanelView } from '../components/MeasurementPanelView';
+import { POINT_LABEL_MAX } from '../model/Defaults';
+import { getLogger } from '../common/Log';
+
+const logger = getLogger('floorplan');
+
+/** Enough measurements for a good map; the next-step hint stops there. */
+const ENOUGH_POINTS: number = 12;
+const MIN_ZOOM: number = 1;
+const MAX_ZOOM: number = 8;
+const ZOOM_STEPS: number[] = [1, 1.5, 2, 3, 4, 6, 8];
+
+interface ViewState {
+  zoom: number;
+  cx: number;
+  cy: number;
+}
+
+interface SelectionState {
+  kind: string; // "point" | "accessPoint"
+  id: string;
+  path: string;
+}
+
+export class FloorplanTabState {
+  static lastSelection: SelectionState | null = null;
+}
+
+@Component
+export struct FloorplanTab {
+  @State private frameW: number = 0;
+  @State private frameH: number = 0;
+  @State private zoom: number = 1;
+  @State private cx: number = 0;
+  @State private cy: number = 0;
+  @State private imageReady: boolean = false;
+  @State private imageError: string = '';
+  @State private selectedKind: string = '';
+  @State private selectedId: string = '';
+  @State private placing: boolean = false;
+  @State private editingLabel: boolean = false;
+  @State private labelDraft: string = '';
+  @State private apNameDraft: string = '';
+  @State private apNoteDraft: string = '';
+  @State private confirmDeletePoint: boolean = false;
+  @State private confirmDeleteAp: boolean = false;
+  @State private measuredW: number = 0;
+  @State private measuredH: number = 0;
+  @StorageLink('rev') @Watch('onStoreChanged') rev: number = 0;
+  @StorageLink('windowHeight') @Watch('onWindowResized') windowHeight: number = 800;
+
+  private planImage: image.PixelMap | null = null;
+  private loadedName: string = '';
+  private availableW: number = 0;
+  private availableH: number = 0;
+  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
+
+  aboutToAppear(): void {
+    this.syncPlan();
+  }
+
+  onWindowResized(): void {
+    this.computeFrame();
+    this.redraw();
+  }
+
+  onStoreChanged(): void {
+    if (this.planName() !== this.loadedName) {
+      this.syncPlan();
+      return;
+    }
+    this.redraw();
+  }
+
+  private doc(): SurveyDocument | null {
+    return AppStore.doc;
+  }
+
+  private planName(): string {
+    const doc: SurveyDocument | null = this.doc();
+    return doc === null ? '' : doc.floorplanImageName;
+  }
+
+  /** Decode the current floor plan; resets the view when it changes. */
+  private syncPlan(): void {
+    const name: string = this.planName();
+    if (name === '') {
+      this.imageReady = false;
+      this.imageError = '';
+      return;
+    }
+    if (name === this.loadedName && this.imageReady) {
+      this.redraw();
+      return;
+    }
+    this.loadedName = name;
+    this.imageError = '';
+    const path: string = SurveyStore.mediaPath(name);
+    try {
+      const source = image.createImageSource(path);
+      const info = source.getImageInfoSync();
+      this.measuredW = info.size.width;
+      this.measuredH = info.size.height;
+      const decodeOptions: image.DecodingOptions = {
+        desiredSize: { width: this.measuredW, height: this.measuredH },
+        desiredPixelFormat: image.PixelMapFormat.RGBA_8888,
+      };
+      source.createPixelMap(decodeOptions).then((pixelMap: image.PixelMap) => {
+        if (this.planImage !== null) {
+          this.planImage.release();
+        }
+        this.planImage = pixelMap;
+        this.imageReady = true;
+        this.zoom = 1;
+        this.cx = this.measuredW / 2;
+        this.cy = this.measuredH / 2;
+        this.recordDimensions();
+        this.computeFrame();
+        this.redraw();
+      }).catch((err: Error) => {
+        logger.error(`Decoding the floor plan failed: ${err.message}`);
+        this.imageError = `The floor plan "${name}" could not be loaded. Pick another one at the top of the page.`;
+      });
+    } catch (e) {
+      logger.error(`Reading the floor plan failed: ${e instanceof Error ? e.message : String(e)}`);
+      this.imageError = `The floor plan "${name}" could not be loaded. Pick another one at the top of the page.`;
+    }
+  }
+
+  /** The survey's dimensions are the plan's natural pixel size. */
+  private recordDimensions(): void {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null || this.measuredW <= 0 || this.measuredH <= 0) {
+      return;
+    }
+    if (doc.dimensions.width !== this.measuredW || doc.dimensions.height !== this.measuredH) {
+      AppStore.patchSettings({
+        dimensions: { width: this.measuredW, height: this.measuredH },
+      });
+      AppStore.flushSettings();
+    }
+  }
+
+  private availableHeight(): number {
+    return Math.max(240, this.windowHeight - 250);
+  }
+
+  private fit(): number {
+    if (this.measuredW <= 0 || this.measuredH <= 0 || this.availableW <= 0) {
+      return 1;
+    }
+    const maxW: number = Math.max(1, this.availableW);
+    const maxH: number = this.availableHeight();
+    const s: number = Math.min(maxW / this.measuredW, maxH / this.measuredH);
+    return s > 0 && Number.isFinite(s) ? s : 1;
+  }
+
+  private computeFrame(): void {
+    if (this.availableW <= 0 || this.measuredW <= 0) {
+      return;
+    }
+    const fit: number = this.fit();
+    this.frameW = Math.max(1, Math.round(this.measuredW * fit));
+    this.frameH = Math.max(1, Math.round(this.measuredH * fit));
+  }
+
+  private view(): ViewState {
+    return { zoom: this.clampZoom(this.zoom), cx: this.cx, cy: this.cy };
+  }
+
+  private clampZoom(zoom: number): number {
+    if (!Number.isFinite(zoom)) {
+      return MIN_ZOOM;
+    }
+    return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+  }
+
+  private clampView(view: ViewState): ViewState {
+    const zoom: number = this.clampZoom(view.zoom);
+    const hw: number = this.measuredW / (2 * zoom);
+    const hh: number = this.measuredH / (2 * zoom);
+    const cx: number = Number.isFinite(view.cx)
+      ? Math.min(this.measuredW - hw, Math.max(hw, view.cx)) : this.measuredW / 2;
+    const cy: number = Number.isFinite(view.cy)
+      ? Math.min(this.measuredH - hh, Math.max(hh, view.cy)) : this.measuredH / 2;
+    return { zoom: zoom, cx: cx, cy: cy };
+  }
+
+  private viewTransform(): Transform {
+    const fit: number = this.fit();
+    const scale: number = fit * this.zoom;
+    return {
+      scale: scale,
+      offsetX: this.frameW / 2 - this.cx * scale,
+      offsetY: this.frameH / 2 - this.cy * scale,
+    };
+  }
+
+  private toImage(p: number[]): number[] {
+    const t: Transform = this.viewTransform();
+    return [(p[0] - t.offsetX) / t.scale, (p[1] - t.offsetY) / t.scale];
+  }
+
+  private toFrame(x: number, y: number): number[] {
+    const t: Transform = this.viewTransform();
+    return [t.offsetX + x * t.scale, t.offsetY + y * t.scale];
+  }
+
+  private markerRadius(): number {
+    const fit: number = this.fit();
+    const value: number = Math.max(7, 0.008 * this.measuredW, 9 / fit);
+    return value / this.zoom;
+  }
+
+  private markerFont(): number {
+    const fit: number = this.fit();
+    const value: number = Math.max(11, 0.012 * this.measuredW, 11 / fit);
+    return value / this.zoom;
+  }
+
+  private markerPad(): number {
+    const fit: number = this.fit();
+    const value: number = Math.max(2, 0.004 * this.measuredW, 2.5 / fit);
+    return value / this.zoom;
+  }
+
+  private redraw(): void {
+    if (this.frameW <= 0 || this.frameH <= 0) {
+      return;
+    }
+    const ctx = this.ctx;
+    ctx.clearRect(0, 0, this.frameW, this.frameH);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, this.frameW, this.frameH);
+    if (this.planImage === null) {
+      return;
+    }
+    const t: Transform = this.viewTransform();
+    ctx.save();
+    ctx.translate(t.offsetX, t.offsetY);
+    ctx.scale(t.scale, t.scale);
+    ctx.drawImage(this.planImage, 0, 0, this.measuredW, this.measuredH);
+    this.drawPoints(ctx);
+    this.drawAccessPoints(ctx);
+    ctx.restore();
+  }
+
+  private drawPoints(ctx: CanvasRenderingContext2D): void {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return;
+    }
+    const R: number = this.markerRadius();
+    const font: number = this.markerFont();
+    const pad: number = this.markerPad();
+    const labelOffset: number = R * 1.9;
+    for (const point of doc.surveyPoints) {
+      const wifi = point.wifiData;
+      if (wifi === null || wifi === undefined) {
+        continue;
+      }
+      const colour: Rgba = getColorAt(wifi.signalStrength / 100, doc.gradient);
+      const fill: string = point.isEnabled
+        ? rgbaToString(colour.r, colour.g, colour.b, 1)
+        : 'rgba(160, 165, 175, 0.9)';
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, R, 0, Math.PI * 2);
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.lineWidth = R * 0.18;
+      ctx.strokeStyle = 'rgba(20, 24, 33, 0.65)';
+      if (!point.isEnabled) {
+        ctx.setLineDash([R * 0.6, R * 0.5]);
+      } else {
+        ctx.setLineDash([]);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (this.selectedKind === 'point' && this.selectedId === point.id) {
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, R * 1.5, 0, Math.PI * 2);
+        ctx.lineWidth = R * 0.25;
+        ctx.strokeStyle = '#6D54CF';
+        ctx.stroke();
+      }
+      const text: string = `${Math.round(wifi.signalStrength)}%`;
+      ctx.font = `600 ${font}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      const textWidth: number = ctx.measureText(text).width;
+      const width: number = textWidth + pad * 2;
+      const height: number = font * 1.25 + pad * 2;
+      const top: number = point.y + labelOffset;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.beginPath();
+      ctx.roundRect(point.x - width / 2, top, width, height, pad);
+      ctx.fill();
+      ctx.fillStyle = point.isEnabled ? '#14181f' : '#6b7280';
+      ctx.fillText(text, point.x, top + pad);
+    }
+  }
+
+  private drawAccessPoints(ctx: CanvasRenderingContext2D): void {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return;
+    }
+    const R: number = this.markerRadius();
+    const size: number = R * 2.8;
+    const half: number = size / 2;
+    const font: number = this.markerFont();
+    for (const ap of doc.accessPoints) {
+      const selected: boolean = this.selectedKind === 'accessPoint' && this.selectedId === ap.id;
+      if (selected) {
+        ctx.beginPath();
+        ctx.roundRect(ap.x - half * 1.45, ap.y - half * 1.45, size * 1.45, size * 1.45, size * 0.38);
+        ctx.lineWidth = size * 0.12;
+        ctx.strokeStyle = '#6D54CF';
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.roundRect(ap.x - half, ap.y - half, size, size, size * 0.24);
+      ctx.fillStyle = '#14181f';
+      ctx.fill();
+      ctx.lineWidth = size * 0.08;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      const icon: number = size * 0.72;
+      const k: number = icon / 24;
+      ctx.save();
+      ctx.translate(ap.x - icon / 2, ap.y - icon / 2 - k);
+      ctx.scale(k, k);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.roundRect(2, 14, 20, 8, 2);
+      ctx.stroke();
+      const paths: string[] = [
+        'M6.01 18H6',
+        'M10.01 18H10',
+        'M15 10v4',
+        'M17.84 7.17a4 4 0 0 0-5.66 0',
+        'M20.66 4.34a8 8 0 0 0-11.31 0',
+      ];
+      for (const commands of paths) {
+        ctx.stroke(new Path2D(commands));
+      }
+      ctx.restore();
+      const label: string = apDisplayName(ap);
+      const pad: number = font * 0.3;
+      ctx.font = `600 ${font}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      const chipWidth: number = ctx.measureText(label).width + pad * 2;
+      const chipHeight: number = font * 1.25 + pad * 2;
+      const top: number = ap.y + half + size * 0.25;
+      ctx.fillStyle = 'rgba(20, 24, 31, 0.85)';
+      ctx.beginPath();
+      ctx.roundRect(ap.x - chipWidth / 2, top, chipWidth, chipHeight, pad);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(label, ap.x, top + pad);
+    }
+  }
+
+  /* ---------- interaction ---------- */
+
+  private hitAp(imageX: number, imageY: number): AccessPoint | null {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return null;
+    }
+    const R: number = this.markerRadius();
+    const half: number = R * 2.8 / 2;
+    const t: Transform = this.viewTransform();
+    const tolerance: number = Math.max(half * 1.15, 14 / t.scale);
+    for (let i = doc.accessPoints.length - 1; i >= 0; i--) {
+      const ap: AccessPoint = doc.accessPoints[i];
+      if (Math.abs(imageX - ap.x) <= tolerance && Math.abs(imageY - ap.y) <= tolerance) {
+        return ap;
+      }
+    }
+    return null;
+  }
+
+  private hitPoint(imageX: number, imageY: number): SurveyPoint | null {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return null;
+    }
+    const R: number = this.markerRadius();
+    const t: Transform = this.viewTransform();
+    const tolerance: number = Math.max(R * 1.6, 14 / t.scale);
+    let best: SurveyPoint | null = null;
+    let bestDistance: number = Number.POSITIVE_INFINITY;
+    for (const point of doc.surveyPoints) {
+      const dx: number = imageX - point.x;
+      const dy: number = imageY - point.y;
+      const distance: number = Math.sqrt(dx * dx + dy * dy);
+      if (distance <= tolerance && distance < bestDistance) {
+        best = point;
+        bestDistance = distance;
+      }
+    }
+    return best;
+  }
+
+  private onTapAt(x: number, y: number): void {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null || this.planImage === null) {
+      return;
+    }
+    const p: number[] = this.toImage([x, y]);
+    const imageX: number = p[0];
+    const imageY: number = p[1];
+    if (this.placing) {
+      this.placeAccessPoint(imageX, imageY);
+      return;
+    }
+    if (this.selectedId !== '') {
+      // a click on empty plan only closes the details popup
+      this.closeSelection();
+      return;
+    }
+    const ap: AccessPoint | null = this.hitAp(imageX, imageY);
+    if (ap !== null) {
+      this.selectedKind = 'accessPoint';
+      this.selectedId = ap.id;
+      this.apNameDraft = ap.name;
+      this.apNoteDraft = ap.note !== undefined ? ap.note : '';
+      return;
+    }
+    const point: SurveyPoint | null = this.hitPoint(imageX, imageY);
+    if (point !== null) {
+      this.selectedKind = 'point';
+      this.selectedId = point.id;
+      this.labelDraft = point.label !== undefined ? point.label : '';
+      this.editingLabel = false;
+      return;
+    }
+    if (Measurement.running) {
+      return;
+    }
+    Measurement.start(AppStore.surveyName, Math.round(imageX), Math.round(imageY));
+  }
+
+  private placeAccessPoint(x: number, y: number): void {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return;
+    }
+    const ap: AccessPoint = newAccessPoint(doc.accessPoints, x, y);
+    const aps: AccessPoint[] = [];
+    for (const existing of doc.accessPoints) {
+      aps.push(existing);
+    }
+    aps.push(ap);
+    AppStore.setAccessPoints(aps);
+    this.placing = false;
+    this.selectedKind = 'accessPoint';
+    this.selectedId = ap.id;
+    this.apNameDraft = ap.name;
+    this.apNoteDraft = '';
+  }
+
+  private closeSelection(): void {
+    this.selectedKind = '';
+    this.selectedId = '';
+    this.editingLabel = false;
+  }
+
+  private selectedPoint(): SurveyPoint | null {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null || this.selectedKind !== 'point') {
+      return null;
+    }
+    for (const p of doc.surveyPoints) {
+      if (p.id === this.selectedId) {
+        return p;
+      }
+    }
+    return null;
+  }
+
+  private selectedAp(): AccessPoint | null {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null || this.selectedKind !== 'accessPoint') {
+      return null;
+    }
+    for (const ap of doc.accessPoints) {
+      if (ap.id === this.selectedId) {
+        return ap;
+      }
+    }
+    return null;
+  }
+
+  private stepZoom(direction: number): void {
+    let target: number = this.zoom;
+    if (direction > 0) {
+      for (const step of ZOOM_STEPS) {
+        if (step > this.zoom + 1e-6) {
+          target = step;
+          break;
+        }
+      }
+    } else {
+      for (let i = ZOOM_STEPS.length - 1; i >= 0; i--) {
+        if (ZOOM_STEPS[i] < this.zoom - 1e-6) {
+          target = ZOOM_STEPS[i];
+          break;
+        }
+      }
+    }
+    this.zoom = this.clampZoom(target);
+    const view: ViewState = this.clampView({ zoom: this.zoom, cx: this.cx, cy: this.cy });
+    this.cx = view.cx;
+    this.cy = view.cy;
+    this.redraw();
+  }
+
+  private resetView(): void {
+    this.zoom = 1;
+    this.cx = this.measuredW / 2;
+    this.cy = this.measuredH / 2;
+    this.redraw();
+  }
+
+  /* ---------- the view ---------- */
+
+  build() {
+    Stack({ alignContent: Alignment.BottomEnd }) {
+      Text('')
+        .width(0)
+        .height(0)
+        .visibility(Visibility.None)
+        .id('rev-' + this.rev)
+      Column({ space: 16 }) {
+        Row() {
+          Column({ space: 2 }) {
+            Text('Floor plan')
+              .fontSize(TEXT_LG)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(palette().foreground)
+            Text('Stand where you want to measure, then click that spot on the plan. Click a dot to see its details. Drag to move around a zoomed plan.')
+              .fontSize(TEXT_SM)
+              .fontColor(palette().mutedForeground)
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+          Row({ space: 8 }) {
+            if (AppStore.status.mockMode) {
+              AppButton({
+                label: 'Add sample points',
+                variant: 'outline',
+                small: true,
+                iconPath: 'M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2 M8.5 2h7 M7 16h10',
+                disabled: !this.imageReady || Measurement.running,
+                onTap: () => {
+                  this.addSamplePoints();
+                },
+              })
+            }
+            AppButton({
+              label: this.placing ? 'Cancel' : 'Add access point',
+              variant: this.placing ? 'default' : 'outline',
+              small: true,
+              iconSymbol: 'sys.symbol.wifi_router',
+              disabled: !this.imageReady,
+              onTap: () => {
+                this.closeSelection();
+                this.placing = !this.placing;
+              },
+            })
+          }
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Bottom)
+
+        if (this.rev >= 0 && this.imageError !== '') {
+          Row({ space: 8 }) {
+            AppIcon({ symbol: 'sys.symbol.exclamationmark_circle', iconSize: 16, color: palette().destructive })
+            Text(this.imageError)
+              .fontSize(TEXT_SM)
+              .fontColor(palette().destructive)
+              .layoutWeight(1)
+          }
+          .width('100%')
+          .padding(12)
+          .backgroundColor(withAlphaString(palette().destructive, 0.1))
+          .borderRadius(6)
+          .borderWidth(1)
+          .borderColor(withAlphaString(palette().destructive, 0.4))
+        }
+
+        // the plate
+        Stack({ alignContent: Alignment.TopStart }) {
+          Column()
+            .width('100%')
+            .height('100%')
+            .backgroundColor(palette().plate)
+
+          if (!this.imageReady) {
+            Column() {
+              Text('Loading floor plan')
+                .fontSize(TEXT_SM)
+                .fontColor(palette().mutedForeground)
+            }
+            .width('100%')
+            .aspectRatio(2)
+            .justifyContent(FlexAlign.Center)
+          } else {
+            Stack() {
+              Canvas(this.ctx)
+                .width(this.frameW)
+                .height(this.frameH)
+                .backgroundColor('#FFFFFF')
+                .borderRadius(6)
+                .clip(true)
+                .onReady(() => {
+                  this.redraw();
+                })
+                .gesture(
+                  GestureGroup(GestureMode.Exclusive,
+                    TapGesture({ count: 1 })
+                      .onAction((event: GestureEvent) => {
+                        if (event.fingerList.length > 0) {
+                          const localX: number = event.fingerList[0].localX;
+                          const localY: number = event.fingerList[0].localY;
+                          this.onTapAt(localX, localY);
+                        }
+                      }),
+                    PanGesture({ fingers: 1 })
+                      .onActionUpdate((event: GestureEvent) => {
+                        if (this.zoom <= MIN_ZOOM) {
+                          return;
+                        }
+                        const fit: number = this.fit();
+                        const scale: number = fit * this.zoom;
+                        const view: ViewState = this.clampView({
+                          zoom: this.zoom,
+                          cx: this.cx - event.offsetX / scale,
+                          cy: this.cy - event.offsetY / scale,
+                        });
+                        // offsets are incremental in ArkUI: translate from the last position
+                        this.cx = this.cx - (event.offsetX - this.lastPanX) / scale;
+                        this.cy = this.cy - (event.offsetY - this.lastPanY) / scale;
+                        this.lastPanX = event.offsetX;
+                        this.lastPanY = event.offsetY;
+                        const clamped = this.clampView({ zoom: this.zoom, cx: this.cx, cy: this.cy });
+                        this.cx = clamped.cx;
+                        this.cy = clamped.cy;
+                        this.redraw();
+                      })
+                      .onActionStart(() => {
+                        this.lastPanX = 0;
+                        this.lastPanY = 0;
+                      }),
+                    PinchGesture({ fingers: 2 })
+                      .onActionUpdate((event: GestureEvent) => {
+                        this.zoom = this.clampZoom(event.scale);
+                        const clamped = this.clampView({ zoom: this.zoom, cx: this.cx, cy: this.cy });
+                        this.cx = clamped.cx;
+                        this.cy = clamped.cy;
+                        this.redraw();
+                      }),
+                  ),
+                )
+
+              // zoom controls
+              Row({ space: 2 }) {
+                IconButton({
+                  path: 'M5 12h14',
+                  buttonSize: 28,
+                  iconSize: 14,
+                  bg: palette().popover,
+                  bordered: true,
+                  disabled: this.zoom <= MIN_ZOOM,
+                  onTap: () => {
+                    this.stepZoom(-1);
+                  },
+                })
+                Text(formatZoom(this.zoom))
+                  .fontSize(TEXT_XS)
+                  .fontColor(palette().foreground)
+                  .width(44)
+                  .textAlign(TextAlign.Center)
+                IconButton({
+                  path: 'M12 5v14 M5 12h14',
+                  buttonSize: 28,
+                  iconSize: 14,
+                  bg: palette().popover,
+                  bordered: true,
+                  disabled: this.zoom >= MAX_ZOOM,
+                  onTap: () => {
+                    this.stepZoom(1);
+                  },
+                })
+                IconButton({
+                  path: 'M8 3H5a2 2 0 0 0-2 2v3 M16 3h3a2 2 0 0 1 2 2v3 M8 21H5a2 2 0 0 1-2-2v-3 M16 21h3a2 2 0 0 0 2-2v-3',
+                  buttonSize: 28,
+                  iconSize: 14,
+                  bg: palette().popover,
+                  bordered: true,
+                  disabled: this.zoom <= MIN_ZOOM,
+                  onTap: () => {
+                    this.resetView();
+                  },
+                })
+              }
+              .padding(2)
+              .borderRadius(8)
+              .backgroundColor(palette().popover)
+              .borderWidth(1)
+              .borderColor(palette().border)
+              .position({ x: this.frameW - 130, y: 8 })
+              .opacity(this.frameW > 160 ? 1 : 0)
+
+              this.detailsOverlay()
+
+              if (this.placing) {
+                this.hintPill('Click where the access point is. Esc cancels.')
+              } else if (!Measurement.running && this.pointCount() < ENOUGH_POINTS) {
+                this.nextStepHint()
+              }
+            }
+            .width('100%')
+            .alignContent(Alignment.Center)
+          }
+        }
+        .width('100%')
+        .padding(20)
+        .borderRadius(8)
+        .borderWidth(1)
+        .borderColor(palette().border)
+        .onAreaChange((oldValue: Area, newValue: Area) => {
+          this.availableW = Number(newValue.width) - 40;
+          this.computeFrame();
+          this.redraw();
+        })
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+
+      if (AppStore.job !== null) {
+        MeasurementPanelView()
+          .margin({ right: 16, bottom: 16 })
+          .width(352)
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .alignContent(Alignment.BottomEnd)
+    .bindContentCover(this.confirmDeletePoint || this.confirmDeleteAp, this.confirmBuilder(), {
+      modalTransition: ModalTransition.DEFAULT,
+    })
+  }
+
+  private lastPanX: number = 0;
+  private lastPanY: number = 0;
+
+  @Builder
+  private hintPill(text: string) {
+    Row({ space: 8 }) {
+      AppIcon({ symbol: 'sys.symbol.wifi_router', iconSize: 16, color: palette().brand })
+      Text(text)
+        .fontSize(TEXT_SM)
+        .fontColor(palette().foreground)
+    }
+    .padding({ left: 14, right: 14, top: 6, bottom: 6 })
+    .borderRadius(20)
+    .backgroundColor(withAlphaString(palette().popover, 0.95))
+    .borderWidth(1)
+    .borderColor(palette().border)
+    .shadow({ radius: 8, color: '#22000000', offsetY: 2 })
+    .position({ x: 0, y: 24 })
+    .width('100%')
+    .justifyContent(FlexAlign.Center)
+  }
+
+  @Builder
+  private nextStepHint() {
+    Row({ space: 4 }) {
+      AppIcon({ symbol: 'sys.symbol.hand_point', iconSize: 16, color: palette().brand })
+      if (this.pointCount() === 0) {
+        Text('Click where you are standing to take the first measurement')
+          .fontSize(TEXT_SM)
+          .fontColor(palette().foreground)
+      } else if (this.pointCount() < 3) {
+        Text('Now walk to another room and click where you are')
+          .fontSize(TEXT_SM)
+          .fontColor(palette().foreground)
+      } else {
+        Text(`${this.pointCount()} spots so far. A dozen or so, spread over the plan, make a good map.`)
+          .fontSize(TEXT_SM)
+          .fontColor(palette().foreground)
+        Text('See the heat map')
+          .fontSize(TEXT_SM)
+          .fontColor(palette().brand)
+          .fontWeight(FontWeight.Medium)
+          .onClick(() => {
+            AppStore.setTab(1);
+          })
+      }
+    }
+    .padding({ left: 14, right: 14, top: 6, bottom: 6 })
+    .borderRadius(20)
+    .backgroundColor(withAlphaString(palette().popover, 0.95))
+    .borderWidth(1)
+    .borderColor(palette().border)
+    .shadow({ radius: 8, color: '#22000000', offsetY: 2 })
+    .position({ x: 0, y: 24 })
+    .width('100%')
+    .justifyContent(FlexAlign.Center)
+  }
+
+  private pointCount(): number {
+    const doc: SurveyDocument | null = this.doc();
+    return doc === null ? 0 : doc.surveyPoints.length;
+  }
+
+  @Builder
+  private detailsOverlay() {
+    if (this.selectedPoint() !== null) {
+      this.pointDetails(this.selectedPoint() as SurveyPoint)
+    } else if (this.selectedAp() !== null) {
+      this.apDetails(this.selectedAp() as AccessPoint)
+    }
+  }
+
+  @Builder
+  private pointDetails(point: SurveyPoint) {
+    Column() {
+      Row({ space: 8 }) {
+        Circle()
+          .width(12)
+          .height(12)
+          .fill(this.pointColour(point))
+          .borderWidth(1)
+          .borderColor('#33000000')
+        if (this.editingLabel) {
+          TextInput({ text: this.labelDraft, placeholder: point.id })
+            .height(28)
+            .layoutWeight(1)
+            .fontSize(TEXT_SM)
+            .maxLength(POINT_LABEL_MAX)
+            .backgroundColor(palette().surface)
+            .borderRadius(4)
+            .borderWidth(1)
+            .borderColor(palette().input)
+            .onChange((value: string) => {
+              this.labelDraft = value;
+            })
+            .onSubmit(() => {
+              this.saveLabel();
+            })
+            .onBlur(() => {
+              this.saveLabel();
+            })
+        } else {
+          Text(pointName(point.id, point.label))
+            .fontSize(TEXT_SM)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(palette().foreground)
+            .layoutWeight(1)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .onClick(() => {
+              this.editingLabel = true;
+              this.labelDraft = point.label !== undefined ? point.label : '';
+            })
+        }
+        IconButton({
+          symbol: 'sys.symbol.xmark',
+          buttonSize: 24,
+          iconSize: 14,
+          color: palette().mutedForeground,
+          onTap: () => {
+            this.closeSelection();
+          },
+        })
+      }
+      .width('100%')
+      .padding({ left: 12, right: 8, top: 8, bottom: 8 })
+      .border({ width: { bottom: 1 }, color: palette().border })
+
+      Column({ space: 3 }) {
+        this.detailRow('Signal', `${point.wifiData.signalStrength}% (${point.wifiData.rssi} dBm)`)
+        this.detailRow('Noise', validNoise(point.wifiData.noise) !== null
+          ? `${validNoise(point.wifiData.noise)} dBm` : '—')
+        this.detailRow('Signal-to-noise', snrOf(point.wifiData) !== null
+          ? `${snrOf(point.wifiData)} dB` : '—')
+        this.detailRow('Network', point.wifiData.ssid !== '' ? point.wifiData.ssid : 'not available')
+        this.detailRow('Access point', this.apNameOf(point))
+        this.detailRow('Channel', point.wifiData.channel
+          ? `${point.wifiData.channel} (${point.wifiData.band} GHz)` : 'not available')
+        if (hasSpeed(point)) {
+          this.detailRow('Download / upload',
+            `${mbpsOf(point.iperfData.tcpDownload)} / ${mbpsOf(point.iperfData.tcpUpload)} Mbps`)
+        }
+        if (point.iperfData.udpDownload !== null || point.iperfData.udpUpload !== null) {
+          this.detailRow('Fixed rate (UDP)',
+            `${mbpsOf(point.iperfData.udpDownload)} / ${mbpsOf(point.iperfData.udpUpload)} Mbps`)
+        }
+        if (!hasSpeed(point)) {
+          this.detailRow('Speed', 'not measured')
+        }
+        this.detailRow('Measured', formatDateTime(point.timestamp))
+      }
+      .width('100%')
+      .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+
+      Row() {
+        Row({ space: 8 }) {
+          AppSwitch({
+            checked: point.isEnabled,
+            onToggle: (value: boolean) => {
+              AppStore.setPointEnabled(point.id, value);
+            },
+          })
+          Text(point.isEnabled ? 'Used in heat maps' : 'Ignored')
+            .fontSize(TEXT_XS)
+            .fontColor(palette().foreground)
+        }
+        Blank()
+        AppButton({
+          label: 'Delete',
+          variant: 'ghost',
+          small: true,
+          iconSymbol: 'sys.symbol.trash',
+          onTap: () => {
+            this.confirmDeletePoint = true;
+          },
+        })
+      }
+      .width('100%')
+      .padding({ left: 12, right: 8, top: 6, bottom: 6 })
+      .border({ width: { top: 1 }, color: palette().border })
+      .backgroundColor(withAlphaString(palette().muted, 0.4))
+    }
+    .width(288)
+    .borderRadius(12)
+    .backgroundColor(palette().popover)
+    .borderWidth(1)
+    .borderColor(palette().border)
+    .shadow({ radius: 16, color: '#33000000', offsetY: 4 })
+    .position(this.popupPosition(point.x, point.y))
+  }
+
+  @Builder
+  private apDetails(ap: AccessPoint) {
+    Column() {
+      Row({ space: 8 }) {
+        AppIcon({ symbol: 'sys.symbol.wifi_router', iconSize: 16, color: palette().foreground })
+        Text('Access point')
+          .fontSize(TEXT_SM)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(palette().foreground)
+          .layoutWeight(1)
+        IconButton({
+          symbol: 'sys.symbol.xmark',
+          buttonSize: 24,
+          iconSize: 14,
+          color: palette().mutedForeground,
+          onTap: () => {
+            this.closeSelection();
+          },
+        })
+      }
+      .width('100%')
+      .padding({ left: 12, right: 8, top: 8, bottom: 8 })
+      .border({ width: { bottom: 1 }, color: palette().border })
+
+      Column({ space: 8 }) {
+        Text('Name')
+          .fontSize(TEXT_XS)
+          .fontColor(palette().mutedForeground)
+        AppInput({
+          text: ap.name,
+          placeholder: 'Access point',
+          onChanged: (value: string) => {
+            this.apNameDraft = value;
+          },
+          onSubmit: () => {
+            this.saveAp(ap);
+          },
+        })
+        Text('Note')
+          .fontSize(TEXT_XS)
+          .fontColor(palette().mutedForeground)
+        TextArea({ text: ap.note !== undefined ? ap.note : '', placeholder: 'Model, height, which way the antennas point' })
+          .height(72)
+          .fontSize(TEXT_SM)
+          .backgroundColor(palette().surface)
+          .borderRadius(6)
+          .borderWidth(1)
+          .borderColor(palette().input)
+          .onChange((value: string) => {
+            this.apNoteDraft = value;
+          })
+          .onBlur(() => {
+            this.saveAp(ap);
+          })
+        Text(`x ${ap.x}, y ${ap.y}`)
+          .fontSize(TEXT_XS)
+          .fontColor(palette().mutedForeground)
+      }
+      .alignItems(HorizontalAlign.Start)
+      .width('100%')
+      .padding(12)
+
+      Row() {
+        Blank()
+        AppButton({
+          label: 'Delete',
+          variant: 'ghost',
+          small: true,
+          iconSymbol: 'sys.symbol.trash',
+          onTap: () => {
+            this.confirmDeleteAp = true;
+          },
+        })
+      }
+      .width('100%')
+      .padding({ right: 8, bottom: 6 })
+    }
+    .width(288)
+    .borderRadius(12)
+    .backgroundColor(palette().popover)
+    .borderWidth(1)
+    .borderColor(palette().border)
+    .shadow({ radius: 16, color: '#33000000', offsetY: 4 })
+    .position(this.popupPosition(ap.x, ap.y))
+  }
+
+  @Builder
+  private detailRow(label: string, value: string) {
+    Row() {
+      Text(label)
+        .fontSize(TEXT_XS)
+        .fontColor(palette().mutedForeground)
+      Blank()
+      Text(value)
+        .fontSize(TEXT_XS)
+        .fontColor(palette().foreground)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+    }
+    .width('100%')
+  }
+
+  private pointColour(point: SurveyPoint): string {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return '#6D54CF';
+    }
+    const colour: Rgba = getColorAt(point.wifiData.signalStrength / 100, doc.gradient);
+    return rgbaToString(colour.r, colour.g, colour.b, 1);
+  }
+
+  private apNameOf(point: SurveyPoint): string {
+    const doc: SurveyDocument | null = this.doc();
+    const name: string | undefined = doc !== null ? apNameFor(point.wifiData.bssid, doc.apMapping) : undefined;
+    if (name !== undefined) {
+      return name;
+    }
+    if (point.wifiData.bssid !== '') {
+      return formatMacAddress(point.wifiData.bssid);
+    }
+    return 'not available';
+  }
+
+  private popupPosition(imageX: number, imageY: number): Position {
+    const at: number[] = this.toFrame(imageX, imageY);
+    const px: number = Math.min(Math.max(0, at[0]), this.frameW);
+    const py: number = Math.min(Math.max(0, at[1]), this.frameH);
+    const gap: number = 14;
+    const popupWidth: number = 288;
+    const flipX: boolean = px + gap + popupWidth > this.frameW && px - gap - popupWidth >= 0;
+    const left: number = flipX ? px - gap - popupWidth : px + gap;
+    const top: number = Math.min(Math.max(8, py - 40), Math.max(8, this.frameH - 260));
+    // the canvas sits inside the plate's 20px padding
+    return { x: left + 20, y: top + 20 };
+  }
+
+  private saveLabel(): void {
+    const point: SurveyPoint | null = this.selectedPoint();
+    if (point === null) {
+      this.editingLabel = false;
+      return;
+    }
+    const cleaned: string | undefined = cleanPointLabel(this.labelDraft);
+    const patch: SurveyPointPatch = { label: cleaned !== undefined ? cleaned : '' };
+    AppStore.updatePoint(point.id, patch);
+    this.editingLabel = false;
+  }
+
+  private saveAp(ap: AccessPoint): void {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return;
+    }
+    const aps: AccessPoint[] = [];
+    for (const existing of doc.accessPoints) {
+      if (existing.id !== ap.id) {
+        aps.push(existing);
+        continue;
+      }
+      const updated: AccessPoint = {
+        id: existing.id,
+        x: existing.x,
+        y: existing.y,
+        name: this.apNameDraft.trim().substring(0, 60),
+      };
+      const note: string | undefined = cleanAccessPointNote(this.apNoteDraft);
+      if (note !== undefined) {
+        updated.note = note;
+      }
+      aps.push(updated);
+    }
+    AppStore.setAccessPoints(aps);
+  }
+
+  @Builder
+  private confirmBuilder() {
+    ModalFrame({
+      visible: this.confirmDeletePoint || this.confirmDeleteAp,
+      title: this.confirmTitle(),
+      onClose: () => {
+        this.confirmDeletePoint = false;
+        this.confirmDeleteAp = false;
+      },
+    }) {
+      Column({ space: 16 }) {
+        Text(this.confirmBody())
+          .fontSize(TEXT_SM)
+          .fontColor(palette().mutedForeground)
+        Row({ space: 8 }) {
+          Blank()
+          AppButton({
+            label: 'Cancel',
+            variant: 'outline',
+            small: true,
+            onTap: () => {
+              this.confirmDeletePoint = false;
+              this.confirmDeleteAp = false;
+            },
+          })
+          AppButton({
+            label: this.confirmDeletePoint ? 'Delete point' : 'Delete',
+            variant: 'destructive',
+            small: true,
+            onTap: () => {
+              this.doDelete();
+            },
+          })
+        }
+        .width('100%')
+      }
+      .width('100%')
+    }
+  }
+
+  private confirmTitle(): string {
+    if (this.confirmDeletePoint) {
+      const point: SurveyPoint | null = this.selectedPoint();
+      return `Delete ${point !== null ? pointName(point.id, point.label) : 'this point'}?`;
+    }
+    return 'Delete this access point?';
+  }
+
+  private confirmBody(): string {
+    if (this.confirmDeletePoint) {
+      return 'The measurement is removed from this survey. This cannot be undone.';
+    }
+    return 'The marker is removed from the plan. This cannot be undone.';
+  }
+
+  private doDelete(): void {
+    if (this.confirmDeletePoint) {
+      const point: SurveyPoint | null = this.selectedPoint();
+      if (point !== null) {
+        AppStore.deletePoints([point.id]);
+      }
+      this.confirmDeletePoint = false;
+      this.closeSelection();
+      return;
+    }
+    const doc: SurveyDocument | null = this.doc();
+    const ap: AccessPoint | null = this.selectedAp();
+    if (doc !== null && ap !== null) {
+      const aps: AccessPoint[] = [];
+      for (const existing of doc.accessPoints) {
+        if (existing.id !== ap.id) {
+          aps.push(existing);
+        }
+      }
+      AppStore.setAccessPoints(aps);
+    }
+    this.confirmDeleteAp = false;
+    this.closeSelection();
+  }
+
+  /** Mock mode only: fill the plan with the synthetic points of the demo. */
+  private addSamplePoints(): void {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return;
+    }
+    const w: number = doc.dimensions.width;
+    const h: number = doc.dimensions.height;
+    const cols: number = 6;
+    const rows: number = 4;
+    const routerX: number = 0.28 * w;
+    const routerY: number = 0.32 * h;
+    const maxD: number = Math.sqrt(w * w + h * h) * 0.7;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const x: number = Math.round(w * (0.1 + 0.8 * c / (cols - 1)));
+        const y: number = Math.round(h * (0.12 + 0.76 * r / (rows - 1)));
+        const d: number = Math.sqrt((x - routerX) * (x - routerX) + (y - routerY) * (y - routerY)) / maxD * 100;
+        const strength: number = Math.round(Math.min(100, Math.max(12, 100 - d * 95 + ((r * 7 + c * 13) % 9) - 4)));
+        const q: number = strength / 100;
+        const wifi: WifiResults = {
+          ssid: 'Demo Network',
+          bssid: '9e05d696e830',
+          rssi: Math.round(-100 + strength * 0.6),
+          noise: -90 - ((r * 5 + c * 3) % 6),
+          signalStrength: strength,
+          channel: 44,
+          security: 'WPA3 Personal',
+          txRate: 960,
+          phyMode: '11ax',
+          channelWidth: 80,
+          band: 5,
+          currentSSID: true,
+          strongestSSID: null,
+        };
+        AppStore.addPoint({
+          x: x,
+          y: y,
+          wifiData: wifi,
+          iperfData: {
+            tcpDownload: {
+              bitsPerSecond: Math.round(900e6 * q * q),
+              retransmits: 0,
+              jitterMs: null,
+              lostPackets: null,
+              packetsReceived: null,
+              signalStrength: 0,
+            },
+            tcpUpload: {
+              bitsPerSecond: Math.round(700e6 * q * q),
+              retransmits: 0,
+              jitterMs: null,
+              lostPackets: null,
+              packetsReceived: null,
+              signalStrength: 0,
+            },
+            udpDownload: null,
+            udpUpload: null,
+          },
+          timestamp: Date.now(),
+          isEnabled: true,
+        });
+      }
+    }
+  }
+}
+
+interface Transform {
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+}
+
+function withAlphaString(hex: string, alpha: number): string {
+  const a: number = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
+  const digits: string = a.toString(16).toUpperCase();
+  return `#${digits.length === 1 ? '0' + digits : digits}${hex.substring(1)}`;
+}
+
+function mbpsOf(test: IperfTestProperty | null): string {
+  if (test === null) {
+    return '—';
+  }
+  return (test.bitsPerSecond / 1000000).toFixed(1);
+}
+
+function hasSpeed(point: SurveyPoint): boolean {
+  return point.iperfData.tcpDownload !== null || point.iperfData.tcpUpload !== null ||
+    point.iperfData.udpDownload !== null || point.iperfData.udpUpload !== null;
+}

@@ -1,0 +1,25 @@
+# HarmonyOS build outputs
+/hvigor/
+.hvigor/
+/entry/build/
+/entry/.cxx/
+/entry/oh_modules/
+/oh_modules/
+/build-profile.json5.bak
+local.properties
+*.hap
+*.hsp
+*.app
+
+# DevEco Studio
+.idea/
+*.iml
+.preview/
+.dsh-hdc/
+
+# Node (the reference snapshot has a package-lock, not node_modules)
+node_modules/
+
+# Temporary files
+*.tmp
+*.log

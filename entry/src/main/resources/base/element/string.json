@@ -1,0 +1,24 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Wi-Fi Heatmapper: see where your Wi-Fi is weak."
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Measure Wi-Fi and draw heat maps on your floor plan."
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Wi-Fi Heatmapper"
+    },
+    {
+      "name": "wifi_permission_reason",
+      "value": "Read the Wi-Fi signal strength to place measurements on your floor plan."
+    },
+    {
+      "name": "location_permission_reason",
+      "value": "HarmonyOS only reveals Wi-Fi network names and access points to apps with Location access. Your location itself is never used."
+    }
+  ]
+}

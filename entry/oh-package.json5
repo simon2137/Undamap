@@ -1,0 +1,12 @@
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "Wi-Fi Heatmapper for HarmonyOS tablets and 2in1 devices.",
+  "main": "",
+  "author": "Port of wifi-heatmapper by Daniel Alder (MIT)",
+  "license": "MIT",
+  "dependencies": {
+    "libheatmap.so": "file:./src/main/cpp/types/libheatmap",
+    "libiperf_napi.so": "file:./src/main/cpp/types/libiperf"
+  }
+}

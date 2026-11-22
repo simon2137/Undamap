@@ -1,0 +1,475 @@
+/**
+ * GradientEditor.ets - edit the colour stops that map signal strength (0..1)
+ * to colour. The same gradient colours the survey dots and every heat map.
+ *
+ * Ported from src/components/GradientEditor.tsx (§1.5 of port-spec/heatmap.md):
+ * a preview strip, the 0/50/100 % captions, one row per stop (position,
+ * colour, opacity, the "NN% signal, about XX dBm" sentence, remove) and the
+ * Add stop / Reset to default buttons.
+ *
+ * The preview strip is painted as a row of sampled cells, the way a CSS
+ * linear-gradient reads: the colour between two stops is interpolated in
+ * RGB, and the alpha channel is ignored, exactly as the heat map's lookup
+ * table ignores it.
+ */
+import { defaultGradient } from '../model/Defaults';
+import { percentageToRssi } from '../model/Format';
+import { RADIUS_MD, RADIUS_SM } from '../common/Theme';
+import { AppButton, IconButton, palette, TEXT_XS, hexToRgba } from '../components/Ui';
+
+/** How finely the preview strip is sampled. */
+const STRIP_SAMPLES: number = 120;
+const MONO_FONT: string = 'monospace';
+
+interface Rgba {
+  r: number;
+  g: number;
+  b: number;
+  a: number;
+}
+
+/** One colour stop, as the editor shows it. */
+interface GradientStop {
+  position: number;
+  /** the saved "rgba(r, g, b, a)" value */
+  colour: string;
+  opacity: number;
+  /** the same colour as "#RRGGBB" */
+  hex: string;
+}
+
+function clampByte(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.round(Math.max(0, Math.min(255, value)));
+}
+
+function clampAlpha(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 1;
+  }
+  return Math.max(0, Math.min(1, value));
+}
+
+function byteHex(value: number): string {
+  const text: string = clampByte(value).toString(16).toUpperCase();
+  return text.length === 1 ? `0${text}` : text;
+}
+
+/** "rgba(255, 0, 0, 0.6)", "rgb(...)" or "#ff0000" to its parts. */
+function parseColour(css: string): Rgba {
+  const text: string = css.trim();
+  if (text.startsWith('#')) {
+    const hex: string = text.length === 4
+      ? `#${text.charAt(1)}${text.charAt(1)}${text.charAt(2)}${text.charAt(2)}${text.charAt(3)}${text.charAt(3)}`
+      : text;
+    const colour: Rgba = {
+      r: parseInt(hex.substring(1, 3), 16),
+      g: parseInt(hex.substring(3, 5), 16),
+      b: parseInt(hex.substring(5, 7), 16),
+      a: 1,
+    };
+    return colour;
+  }
+  const open: number = text.indexOf('(');
+  const close: number = text.lastIndexOf(')');
+  if (open === -1 || close === -1) {
+    const plain: Rgba = { r: 0, g: 0, b: 0, a: 1 };
+    return plain;
+  }
+  const parts: string[] = text.substring(open + 1, close).split(',');
+  const colour: Rgba = {
+    r: clampByte(parts.length > 0 ? Number(parts[0].trim()) : 0),
+    g: clampByte(parts.length > 1 ? Number(parts[1].trim()) : 0),
+    b: clampByte(parts.length > 2 ? Number(parts[2].trim()) : 0),
+    a: parts.length > 3 ? clampAlpha(Number(parts[3].trim())) : 1,
+  };
+  return colour;
+}
+
+function rgbaToHex(colour: Rgba): string {
+  return `#${byteHex(colour.r)}${byteHex(colour.g)}${byteHex(colour.b)}`;
+}
+
+/** "#RRGGBB" for a typed "#RRGGBB" / "RRGGBB", or "" when it isn't one. */
+function normalizeHex(text: string): string {
+  const body: string = text.trim().startsWith('#') ? text.trim().substring(1) : text.trim();
+  if (!/^[0-9a-fA-F]{6}$/.test(body)) {
+    return '';
+  }
+  return `#${body.toUpperCase()}`;
+}
+
+function blend(left: Rgba, right: Rgba, t: number): string {
+  const mixed: Rgba = {
+    r: clampByte(left.r + (right.r - left.r) * t),
+    g: clampByte(left.g + (right.g - left.g) * t),
+    b: clampByte(left.b + (right.b - left.b) * t),
+    a: 1,
+  };
+  return rgbaToHex(mixed);
+}
+
+/** The stops of a gradient, sorted by position. */
+function sortedStops(gradient: Record<string, string>): GradientStop[] {
+  const stops: GradientStop[] = [];
+  for (const key of Object.keys(gradient)) {
+    const position: number = Number(key);
+    if (!Number.isFinite(position)) {
+      continue;
+    }
+    const colour: string = gradient[key];
+    const rgba: Rgba = parseColour(colour);
+    const stop: GradientStop = {
+      position: position,
+      colour: colour,
+      opacity: rgba.a,
+      hex: rgbaToHex(rgba),
+    };
+    stops.push(stop);
+  }
+  stops.sort((a: GradientStop, b: GradientStop): number => a.position - b.position);
+  return stops;
+}
+
+/** The colour of the gradient at `t` (0..1), alpha ignored. */
+function gradientColourAt(stops: GradientStop[], t: number): string {
+  if (t <= stops[0].position) {
+    return stops[0].hex;
+  }
+  const last: GradientStop = stops[stops.length - 1];
+  if (t >= last.position) {
+    return last.hex;
+  }
+  for (let i = 0; i < stops.length - 1; i++) {
+    const left: GradientStop = stops[i];
+    const right: GradientStop = stops[i + 1];
+    if (t >= left.position && t <= right.position) {
+      const span: number = right.position - left.position;
+      const ratio: number = span === 0 ? 0 : (t - left.position) / span;
+      return blend(parseColour(left.colour), parseColour(right.colour), ratio);
+    }
+  }
+  return last.hex;
+}
+
+/** A number as the text field shows it: "0.37", "5", "1". */
+function formatStop(value: number): string {
+  return String(Math.round(value * 1000) / 1000);
+}
+
+@Component
+export struct GradientEditor {
+  @Prop gradient: Record<string, string> = {};
+  onChange: (gradient: Record<string, string>) => void = () => {};
+
+  build() {
+    Column({ space: 12 }) {
+      // the preview strip: one cell per sample, the whole width
+      Row() {
+        ForEach(this.stripColours(), (colour: string, index: number) => {
+          Column()
+            .layoutWeight(1)
+            .height(20)
+            .backgroundColor(colour)
+        }, (colour: string, index: number) => `${index}`)
+      }
+      .width('100%')
+      .height(20)
+      .borderRadius(RADIUS_MD)
+      .borderWidth(1)
+      .borderColor(palette().border)
+      .clip(true)
+
+      Row() {
+        Text('0% (-100 dBm)')
+          .fontSize(TEXT_XS)
+          .fontColor(palette().mutedForeground)
+        Text('50% (-70 dBm)')
+          .fontSize(TEXT_XS)
+          .fontColor(palette().mutedForeground)
+        Text('100% (-40 dBm)')
+          .fontSize(TEXT_XS)
+          .fontColor(palette().mutedForeground)
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.SpaceBetween)
+
+      Row({ space: 8 }) {
+        Text('Position')
+          .fontSize(TEXT_XS)
+          .fontColor(palette().mutedForeground)
+          .width(80)
+        Text('Colour')
+          .fontSize(TEXT_XS)
+          .fontColor(palette().mutedForeground)
+          .width(140)
+        Text('Opacity')
+          .fontSize(TEXT_XS)
+          .fontColor(palette().mutedForeground)
+          .width(64)
+      }
+      .width('100%')
+
+      Column({ space: 8 }) {
+        ForEach(sortedStops(this.gradient), (stop: GradientStop, index: number) => {
+          GradientStopRow({
+            stopPosition: stop.position,
+            stopColour: stop.colour,
+            stopHex: stop.hex,
+            stopOpacity: stop.opacity,
+            canRemove: this.stopCount() > 2,
+            onPosition: (value: number) => {
+              this.replaceStop(stop.position, value, stop.colour);
+            },
+            onColour: (hex: string) => {
+              this.replaceStop(stop.position, stop.position, hexToRgba(hex, stop.opacity));
+            },
+            onOpacity: (value: number) => {
+              this.replaceStop(stop.position, stop.position, hexToRgba(stop.hex, value));
+            },
+            onRemove: () => {
+              this.removeStop(stop.position);
+            },
+          })
+        }, (stop: GradientStop, index: number) => `${stop.position}`)
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+
+      Row({ space: 8 }) {
+        AppButton({
+          label: 'Add stop',
+          variant: 'outline',
+          small: true,
+          iconSymbol: 'sys.symbol.plus',
+          iconSize: 14,
+          onTap: () => {
+            this.addStop();
+          },
+        })
+        AppButton({
+          label: 'Reset to default',
+          variant: 'ghost',
+          small: true,
+          iconSymbol: 'sys.symbol.arrow_clockwise',
+          iconSize: 14,
+          onTap: () => {
+            this.resetToDefault();
+          },
+        })
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  private stopCount(): number {
+    return sortedStops(this.gradient).length;
+  }
+
+  /** One colour per sample of the preview strip. */
+  private stripColours(): string[] {
+    const stops: GradientStop[] = sortedStops(this.gradient);
+    const out: string[] = [];
+    if (stops.length === 0) {
+      return out;
+    }
+    for (let i = 0; i < STRIP_SAMPLES; i++) {
+      out.push(gradientColourAt(stops, i / (STRIP_SAMPLES - 1)));
+    }
+    return out;
+  }
+
+  /**
+   * Move a stop (deleting its old key) or change its colour. `from` is the
+   * position it had, `to` the position it gets.
+   */
+  private replaceStop(from: number, to: number, colour: string): void {
+    const next: Record<string, string> = {};
+    for (const stop of sortedStops(this.gradient)) {
+      if (stop.position !== from) {
+        next[String(stop.position)] = stop.colour;
+      }
+    }
+    next[String(to)] = colour;
+    this.onChange(next);
+  }
+
+  private removeStop(position: number): void {
+    if (sortedStops(this.gradient).length <= 2) {
+      return;
+    }
+    const next: Record<string, string> = {};
+    for (const stop of sortedStops(this.gradient)) {
+      if (stop.position !== position) {
+        next[String(stop.position)] = stop.colour;
+      }
+    }
+    this.onChange(next);
+  }
+
+  /** Halfway into the widest gap, rounded to two decimals. */
+  private addStop(): void {
+    const stops: GradientStop[] = sortedStops(this.gradient);
+    let bestGap: number = 0;
+    let at: number = 0.5;
+    for (let i = 0; i < stops.length - 1; i++) {
+      const gap: number = stops[i + 1].position - stops[i].position;
+      if (gap > bestGap) {
+        bestGap = gap;
+        at = Math.round(((stops[i].position + stops[i + 1].position) / 2) * 100) / 100;
+      }
+    }
+    const next: Record<string, string> = {};
+    for (const stop of stops) {
+      next[String(stop.position)] = stop.colour;
+    }
+    next[String(at)] = 'rgba(128, 128, 128, 0.6)';
+    this.onChange(next);
+  }
+
+  private resetToDefault(): void {
+    const fresh: Record<string, string> = defaultGradient();
+    this.onChange(fresh);
+  }
+}
+
+/** One stop: its position, colour, opacity, sentence and remove button. */
+@Component
+struct GradientStopRow {
+  @Prop stopPosition: number = 0;
+  @Prop stopColour: string = '';
+  @Prop stopHex: string = '#000000';
+  @Prop stopOpacity: number = 1;
+  @Prop canRemove: boolean = true;
+
+  onPosition: (value: number) => void = () => {};
+  onColour: (hex: string) => void = () => {};
+  onOpacity: (value: number) => void = () => {};
+  onRemove: () => void = () => {};
+
+  @State private positionDraft: string = '';
+  @State private hexDraft: string = '';
+  @State private opacityDraft: string = '';
+
+  aboutToAppear(): void {
+    this.positionDraft = formatStop(this.stopPosition);
+    this.hexDraft = this.stopHex;
+    this.opacityDraft = formatStop(this.stopOpacity);
+  }
+
+  build() {
+    Column({ space: 4 }) {
+      Row({ space: 8 }) {
+        TextInput({ text: this.positionDraft })
+          .type(InputType.Number)
+          .height(32)
+          .width(80)
+          .fontSize(TEXT_XS)
+          .fontColor(palette().foreground)
+          .backgroundColor(palette().surface)
+          .borderRadius(RADIUS_SM)
+          .borderWidth(1)
+          .borderColor(palette().input)
+          .padding({ left: 8, right: 8 })
+          .onChange((value: string) => {
+            this.positionDraft = value;
+            const parsed: number = parseFloat(value);
+            if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
+              return;
+            }
+            if (Math.abs(parsed - this.stopPosition) < 0.0001) {
+              return;
+            }
+            this.onPosition(parsed);
+          })
+          .onBlur(() => {
+            this.positionDraft = formatStop(this.stopPosition);
+          })
+
+        Column()
+          .width(36)
+          .height(32)
+          .backgroundColor(this.stopHex)
+          .borderRadius(RADIUS_SM)
+          .borderWidth(1)
+          .borderColor(palette().input)
+
+        TextInput({ text: this.hexDraft })
+          .height(32)
+          .width(96)
+          .fontSize(TEXT_XS)
+          .fontFamily(MONO_FONT)
+          .fontColor(palette().foreground)
+          .backgroundColor(palette().surface)
+          .borderRadius(RADIUS_SM)
+          .borderWidth(1)
+          .borderColor(palette().input)
+          .padding({ left: 8, right: 8 })
+          .onChange((value: string) => {
+            this.hexDraft = value;
+            const hex: string = normalizeHex(value);
+            if (hex === '') {
+              return;
+            }
+            if (hex === this.stopHex) {
+              return;
+            }
+            this.onColour(hex);
+          })
+          .onBlur(() => {
+            this.hexDraft = this.stopHex;
+          })
+
+        TextInput({ text: this.opacityDraft })
+          .type(InputType.Number)
+          .height(32)
+          .width(64)
+          .fontSize(TEXT_XS)
+          .fontColor(palette().foreground)
+          .backgroundColor(palette().surface)
+          .borderRadius(RADIUS_SM)
+          .borderWidth(1)
+          .borderColor(palette().input)
+          .padding({ left: 8, right: 8 })
+          .onChange((value: string) => {
+            this.opacityDraft = value;
+            const parsed: number = parseFloat(value);
+            if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
+              return;
+            }
+            if (Math.abs(parsed - this.stopOpacity) < 0.0001) {
+              return;
+            }
+            this.onOpacity(parsed);
+          })
+          .onBlur(() => {
+            this.opacityDraft = formatStop(this.stopOpacity);
+          })
+
+        IconButton({
+          symbol: 'sys.symbol.xmark',
+          buttonSize: 32,
+          iconSize: 16,
+          color: palette().mutedForeground,
+          disabled: !this.canRemove,
+          onTap: () => {
+            this.onRemove();
+          },
+        })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      Text(`${Math.round(this.stopPosition * 100)}% signal, about ${percentageToRssi(this.stopPosition * 100)} dBm`)
+        .fontSize(TEXT_XS)
+        .fontColor(palette().mutedForeground)
+        .width('100%')
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+}

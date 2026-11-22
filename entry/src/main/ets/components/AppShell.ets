@@ -1,0 +1,597 @@
+/**
+ * AppShell.ets - the frame of the app: the header with the four tabs, the
+ * survey summary strip above every tab, the tab content, toasts and the
+ * help button. Ported from src/components/layout/AppShell.tsx and
+ * SurveyBar.tsx.
+ */
+import { common } from '@kit.AbilityKit';
+import { AppStore } from '../store/AppStore';
+import { SurveyStore } from '../store/SurveyStore';
+import { SurveyDocument, SurveyPoint } from '../model/Types';
+import {
+  AppButton,
+  AppIcon,
+  BrandMark,
+  GithubIcon,
+  IconButton,
+  TEXT_SM,
+  TEXT_XS,
+  palette,
+} from './Ui';
+import { FloorplanTab } from '../tabs/FloorplanTab';
+import { HeatmapsTab } from '../tabs/HeatmapsTab';
+import { PointsTab } from '../tabs/PointsTab';
+import { SettingsTab } from '../tabs/SettingsTab';
+import { AboutDialog } from './AboutDialog';
+import { HelpMenu } from './HelpMenu';
+import { ReportProblemDialog } from './ReportProblemDialog';
+import { pickImages } from '../common/Files';
+import { getLogger } from '../common/Log';
+import { formatDateTime } from '../model/Format';
+
+const logger = getLogger('shell');
+
+const TABS: string[] = ['Floor plan', 'Heat maps', 'Survey points', 'Settings'];
+const TAB_IDS: string[] = ['floorplan', 'heatmaps', 'points', 'settings'];
+const GITHUB_URL: string = 'https://github.com/hnykda/wifi-heatmapper';
+
+interface PickerItem {
+  name: string;
+  selected: boolean;
+}
+
+@Component
+export struct AppShell {
+  @StorageLink('rev') @Watch('onChanged') rev: number = 0;
+  @StorageLink('tab') @Watch('onChanged') tab: number = 0;
+  @StorageLink('dark') @Watch('onChanged') dark: boolean = false;
+  @State private pickerOpen: boolean = false;
+  @State private modeOpen: boolean = false;
+  @State private aboutOpen: boolean = false;
+  @State private helpOpen: boolean = false;
+  @State private reportOpen: boolean = false;
+  @State private uploading: boolean = false;
+  @State private uploadError: string = '';
+  @State private toastVisible: boolean = false;
+  @StorageLink('toastSeq') @Watch('onToast') toastSeq: number = 0;
+
+  private toastTimer: number = -1;
+
+  aboutToAppear(): void {
+    this.onToast();
+  }
+
+  onChanged(): void {
+    // nothing to do: the tab and survey bar read AppStore directly
+  }
+
+  onToast(): void {
+    if (AppStore.toastSeq === 0) {
+      return;
+    }
+    this.toastVisible = true;
+    if (this.toastTimer !== -1) {
+      clearTimeout(this.toastTimer);
+    }
+    this.toastTimer = setTimeout((): void => {
+      this.toastVisible = false;
+      this.toastTimer = -1;
+    }, 5000);
+  }
+
+  private doc(): SurveyDocument | null {
+    return AppStore.doc;
+  }
+
+  private pointCount(): number {
+    const doc: SurveyDocument | null = this.doc();
+    return doc === null ? 0 : doc.surveyPoints.length;
+  }
+
+  private enabledCount(): number {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return 0;
+    }
+    let n: number = 0;
+    for (const p of doc.surveyPoints) {
+      if (p.isEnabled) {
+        n++;
+      }
+    }
+    return n;
+  }
+
+  private lastMeasured(): number {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return 0;
+    }
+    let last: number = 0;
+    for (const p of doc.surveyPoints) {
+      last = Math.max(last, p.timestamp);
+    }
+    return last;
+  }
+
+  private modeText(): string {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return 'Signal only';
+    }
+    if (!doc.measureSpeed) {
+      return 'Signal only';
+    }
+    const address: string = doc.iperfServerAdrs.trim();
+    if (address !== '' && address.toLowerCase() !== 'localhost') {
+      return `Signal and speed (${address})`;
+    }
+    return 'Signal and speed';
+  }
+
+  private speedProblem(): string {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null || !doc.measureSpeed) {
+      return '';
+    }
+    const address: string = doc.iperfServerAdrs.trim();
+    if (address === '' || address.toLowerCase() === 'localhost') {
+      return 'No speed test server set';
+    }
+    const newest: SurveyPoint | null = doc.surveyPoints.length > 0
+      ? doc.surveyPoints[doc.surveyPoints.length - 1] : null;
+    if (newest !== null) {
+      const has: boolean = newest.iperfData.tcpDownload !== null || newest.iperfData.tcpUpload !== null ||
+        newest.iperfData.udpDownload !== null || newest.iperfData.udpUpload !== null;
+      if (!has) {
+        return 'Newest point has no speed';
+      }
+    }
+    return '';
+  }
+
+  private pointsText(): string {
+    const total: number = this.pointCount();
+    if (total === 0) {
+      return 'none yet';
+    }
+    const enabled: number = this.enabledCount();
+    if (enabled === total) {
+      return String(total);
+    }
+    return `${enabled} of ${total} enabled`;
+  }
+
+  private async upload(): Promise<void> {
+    if (this.uploading) {
+      return;
+    }
+    this.uploading = true;
+    this.uploadError = '';
+    const context = getContext(this) as common.UIAbilityContext;
+    try {
+      const picked = await pickImages(context);
+      if (picked.length === 0) {
+        return;
+      }
+      let firstName: string = '';
+      for (const item of picked) {
+        const problem: string = SurveyStore.addMedia(item.name, item.bytes);
+        if (problem !== '') {
+          this.uploadError = problem;
+          AppStore.toast(problem);
+          continue;
+        }
+        if (firstName === '') {
+          firstName = item.name;
+        }
+        AppStore.toast(`Floor plan added: ${item.name} is now the current floor plan.`);
+      }
+      if (firstName !== '') {
+        AppStore.flushSettings();
+        AppStore.uploadedFloorplan(firstName);
+      }
+    } catch (e) {
+      const message: string = e instanceof Error ? e.message : String(e);
+      logger.warn(`Upload failed: ${message}`);
+      AppStore.toast(`Upload failed: ${message}`);
+    } finally {
+      this.uploading = false;
+    }
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.TopEnd }) {
+      Text('')
+        .fontSize(0)
+        .width(0)
+        .height(0)
+        .id('rev-' + this.rev + '-' + this.tab)
+      Column() {
+        // ---------- header ----------
+        Row() {
+          Row({ space: 8 }) {
+            BrandMark({
+              iconSize: 24,
+              color: palette().foreground,
+              dotColor: palette().brand,
+            })
+            Text('Wi-Fi Heatmapper')
+              .fontSize(15)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(palette().foreground)
+          }
+          .onClick(() => {
+            AppStore.setTab(0);
+          })
+
+          Blank()
+
+          Row({ space: 4 }) {
+            this.tabItem('Floor plan', 0)
+            this.tabItem('Heat maps', 1)
+            this.tabItem('Survey points', 2)
+            this.tabItem('Settings', 3)
+          }
+
+          Blank()
+
+          Row({ space: 4 }) {
+            if (AppStore.status.mockMode) {
+              Row({ space: 6 }) {
+                AppIcon({ symbol: 'sys.symbol.wand_and_stars', iconSize: 14, color: palette().warning })
+                Text('Mock data')
+                  .fontSize(TEXT_XS)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(palette().warning)
+              }
+              .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+              .borderRadius(12)
+              .borderWidth(1)
+              .borderColor(withAlpha(palette().warning, 0.4))
+              .backgroundColor(withAlpha(palette().warning, 0.1))
+            }
+            IconButton({
+              symbol: this.dark ? 'sys.symbol.dark_mode' : 'sys.symbol.dark_mode',
+              buttonSize: 36,
+              iconSize: 16,
+              color: palette().mutedForeground,
+              onTap: () => {
+                AppStore.setDark(!AppStore.dark);
+              },
+            })
+            IconButton({
+              symbol: 'sys.symbol.info_circle',
+              buttonSize: 36,
+              iconSize: 16,
+              color: palette().mutedForeground,
+              onTap: () => {
+                this.aboutOpen = true;
+              },
+            })
+            Row() {
+              GithubIcon({ iconSize: 16, color: palette().mutedForeground })
+            }
+            .width(40)
+            .height(40)
+            .justifyContent(FlexAlign.Center)
+            .borderRadius(6)
+            .onClick(() => {
+              this.openGithub();
+            })
+          }
+        }
+        .width('100%')
+        .height(56)
+        .padding({ left: 24, right: 24 })
+        .border({ width: { bottom: 1 }, color: palette().border })
+        .backgroundColor(palette().background)
+
+        // ---------- the survey strip and the tab ----------
+        Scroll() {
+          Column() {
+            this.surveyBar()
+            if (this.tab === 0) {
+              FloorplanTab()
+            } else if (this.tab === 1) {
+              HeatmapsTab()
+            } else if (this.tab === 2) {
+              PointsTab()
+            } else {
+              SettingsTab()
+            }
+          }
+          .width('100%')
+          .constraintSize({ maxWidth: 1440 })
+          .padding({ left: 24, right: 24, top: 24, bottom: 96 })
+          .alignItems(HorizontalAlign.Start)
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .align(Alignment.Top)
+        .scrollBar(BarState.Auto)
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(palette().background)
+
+      // ---------- toasts ----------
+      if (this.toastVisible) {
+        Row({ space: 8 }) {
+          Text(AppStore.toastText)
+            .fontSize(TEXT_SM)
+            .fontColor(palette().popoverForeground)
+            .layoutWeight(1)
+        }
+        .width(380)
+        .padding(16)
+        .margin({ top: 72, right: 16 })
+        .borderRadius(8)
+        .backgroundColor(palette().popover)
+        .borderWidth(1)
+        .borderColor(palette().border)
+        .shadow({ radius: 16, color: '#33000000', offsetY: 4 })
+      }
+
+      // ---------- help button ----------
+      if (AppStore.job === null || AppStore.job.state !== 'running') {
+        Column() {
+          Row() {
+            Text('?')
+              .fontSize(16)
+              .fontColor(palette().mutedForeground)
+          }
+          .width(36)
+          .height(36)
+          .borderRadius(18)
+          .justifyContent(FlexAlign.Center)
+          .backgroundColor(palette().popover)
+          .borderWidth(1)
+          .borderColor(palette().border)
+          .shadow({ radius: 8, color: '#22000000', offsetY: 2 })
+          .margin({ right: 16, bottom: 16 })
+          .onClick(() => {
+            this.helpOpen = true;
+          })
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.End)
+        .alignItems(HorizontalAlign.End)
+        .hitTestBehavior(HitTestMode.Transparent)
+      }
+
+      AboutDialog({
+        visible: this.aboutOpen,
+        onClose: () => {
+          this.aboutOpen = false;
+        },
+        onReport: () => {
+          this.aboutOpen = false;
+          this.reportOpen = true;
+        },
+      })
+      HelpMenu({
+        visible: this.helpOpen,
+        onClose: () => {
+          this.helpOpen = false;
+        },
+        onReport: () => {
+          this.helpOpen = false;
+          this.reportOpen = true;
+        },
+        onAbout: () => {
+          this.helpOpen = false;
+          this.aboutOpen = true;
+        },
+      })
+      ReportProblemDialog({
+        visible: this.reportOpen,
+        onClose: () => {
+          this.reportOpen = false;
+        },
+      })
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  private openGithub(): void {
+    const context = getContext(this) as common.UIAbilityContext;
+    context.startAbility({
+      action: 'ohos.want.action.viewData',
+      entities: ['entity.system.browsable'],
+      uri: GITHUB_URL,
+    }).catch((err: Error) => {
+      logger.warn(`Opening GitHub failed: ${err.message}`);
+    });
+  }
+
+  @Builder
+  private tabItem(label: string, index: number) {
+    Row({ space: 6 }) {
+      Text(label)
+        .fontSize(TEXT_SM)
+        .fontColor(this.tab === index ? palette().foreground : palette().mutedForeground)
+      if (index === 2 && this.rev >= 0 && this.pointCount() > 0) {
+        Text(String(this.pointCount()))
+          .fontSize(TEXT_XS)
+          .fontColor(palette().secondaryForeground)
+          .backgroundColor(palette().secondary)
+          .borderRadius(9)
+          .padding({ left: 6, right: 6, top: 1, bottom: 1 })
+      }
+    }
+    .height(54)
+    .padding({ left: 12, right: 12 })
+    .border({
+      width: { bottom: 2 },
+      color: this.tab === index ? palette().brand : '#00000000',
+    })
+    .onClick(() => {
+      AppStore.setTab(index);
+    })
+  }
+
+  @Builder
+  private surveyBar() {
+    Column({ space: 12 }) {
+      Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+        // floor plan
+        Row({ space: 8 }) {
+          Text('Floor plan')
+            .fontSize(TEXT_SM)
+            .fontColor(palette().mutedForeground)
+          Row({ space: 8 }) {
+            Text(AppStore.surveyName !== '' ? AppStore.surveyName : 'Choose a floor plan')
+              .fontSize(TEXT_SM)
+              .fontColor(palette().foreground)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .constraintSize({ maxWidth: 260 })
+            AppIcon({ symbol: 'sys.symbol.chevron_down', iconSize: 16, color: palette().mutedForeground })
+          }
+          .height(36)
+          .padding({ left: 12, right: 12 })
+          .borderRadius(6)
+          .borderWidth(1)
+          .borderColor(palette().input)
+          .backgroundColor(palette().surface)
+          .onClick(() => {
+            this.pickerOpen = !this.pickerOpen;
+          })
+          .bindMenu(this.pickerMenu)
+          AppButton({
+            label: this.uploading ? 'Uploading' : 'Upload your floor plan',
+            variant: 'outline',
+            small: true,
+            iconPath: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M17 8l-5-5-5 5 M12 3v12',
+            disabled: this.uploading,
+            onTap: () => {
+              this.upload();
+            },
+          })
+        }
+
+        Row({ space: 8 }) {
+          Text('Measuring')
+            .fontSize(TEXT_SM)
+            .fontColor(palette().mutedForeground)
+          Row({ space: 8 }) {
+            Text(this.modeText())
+              .fontSize(TEXT_SM)
+              .fontColor(palette().foreground)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .constraintSize({ maxWidth: 240 })
+            AppIcon({ symbol: 'sys.symbol.chevron_down', iconSize: 16, color: palette().mutedForeground })
+          }
+          .height(36)
+          .padding({ left: 12, right: 12 })
+          .borderRadius(6)
+          .borderWidth(1)
+          .borderColor(palette().input)
+          .backgroundColor(palette().surface)
+          .bindMenu(this.modeMenu)
+        }
+        .margin({ left: 24 })
+
+        if (this.speedProblem() !== '') {
+          Row({ space: 6 }) {
+            AppIcon({ symbol: 'sys.symbol.exclamationmark_circle', iconSize: 16, color: palette().warning })
+            Text(this.speedProblem())
+              .fontSize(TEXT_SM)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(palette().warning)
+          }
+          .margin({ left: 24 })
+          .onClick(() => {
+            AppStore.setTab(3);
+          })
+        }
+
+        Row({ space: 8 }) {
+          Text('Points')
+            .fontSize(TEXT_SM)
+            .fontColor(palette().mutedForeground)
+          Text(this.pointsText())
+            .fontSize(TEXT_SM)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(palette().foreground)
+        }
+        .margin({ left: 24 })
+        .onClick(() => {
+          AppStore.setTab(2);
+        })
+
+        if (this.lastMeasured() > 0) {
+          Row({ space: 8 }) {
+            Text('Last measured')
+              .fontSize(TEXT_SM)
+              .fontColor(palette().mutedForeground)
+            Text(formatDateTime(this.lastMeasured()))
+              .fontSize(TEXT_SM)
+              .fontColor(palette().foreground)
+          }
+          .margin({ left: 24 })
+        }
+      }
+      .width('100%')
+
+      if (this.uploadError !== '') {
+        Text(this.uploadError)
+          .fontSize(TEXT_XS)
+          .fontColor(palette().destructive)
+      }
+    }
+    .width('100%')
+    .margin({ bottom: 24 })
+  }
+
+  @Builder
+  private pickerMenu() {
+    Menu() {
+      MenuItem({ content: 'Upload an image' })
+        .onClick(() => {
+          this.upload();
+        })
+      ForEach(AppStore.media, (name: string) => {
+        MenuItem({ content: name })
+          .onClick(() => {
+            AppStore.flushSettings();
+            AppStore.setFloorplan(name);
+          })
+      }, (name: string) => name)
+    }
+  }
+
+  @Builder
+  private modeMenu() {
+    Menu() {
+      MenuItem({ content: 'Signal only' })
+        .onClick(() => {
+          AppStore.patchSettings({ measureSpeed: false });
+          AppStore.flushSettings();
+        })
+      MenuItem({ content: 'Signal and speed' })
+        .onClick(() => {
+          const doc: SurveyDocument | null = this.doc();
+          AppStore.patchSettings({ measureSpeed: true });
+          AppStore.flushSettings();
+          if (doc === null || doc.iperfServerAdrs.trim() === '') {
+            AppStore.setTab(3);
+          }
+        })
+      MenuItem({ content: 'Speed test settings' })
+        .onClick(() => {
+          AppStore.setTab(3);
+        })
+    }
+  }
+}
+
+function withAlpha(hex: string, alpha: number): string {
+  const a: number = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
+  const digits: string = a.toString(16).toUpperCase();
+  return `#${digits.length === 1 ? '0' + digits : digits}${hex.substring(1)}`;
+}
