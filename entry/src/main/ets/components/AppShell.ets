@@ -35,6 +35,12 @@ const TABS: string[] = ['Floor plan', 'Heat maps', 'Survey points', 'Settings'];
 const TAB_IDS: string[] = ['floorplan', 'heatmaps', 'points', 'settings'];
 const GITHUB_URL: string = 'https://github.com/hnykda/wifi-heatmapper';
 
+/** lucide's Moon (light theme shows it: "switch to dark"). */
+const MOON_PATH: string = 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z';
+/** lucide's Sun (dark theme shows it: "switch to light"). */
+const SUN_PATH: string =
+  'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z M12 2v2 M12 20v2 M4.93 4.93l1.41 1.41 M17.66 17.66l1.41 1.41 M2 12h2 M20 12h2 M6.34 17.66l-1.41 1.41 M19.07 4.93l-1.41 1.41';
+
 interface PickerItem {
   name: string;
   selected: boolean;
@@ -42,6 +48,8 @@ interface PickerItem {
 
 @Component
 export struct AppShell {
+  /** Bumped when the theme changes: the shell is rebuilt with the new palette. */
+  @Prop themeEpoch: number = 0;
   @StorageLink('rev') @Watch('onChanged') rev: number = 0;
   @StorageLink('tab') @Watch('onChanged') tab: number = 0;
   @StorageLink('dark') @Watch('onChanged') dark: boolean = false;
@@ -252,7 +260,7 @@ export struct AppShell {
               .backgroundColor(withAlpha(palette().warning, 0.1))
             }
             IconButton({
-              symbol: this.dark ? 'sys.symbol.dark_mode' : 'sys.symbol.dark_mode',
+              path: this.dark ? SUN_PATH : MOON_PATH,
               buttonSize: 36,
               iconSize: 16,
               color: palette().mutedForeground,

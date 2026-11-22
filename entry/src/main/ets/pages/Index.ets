@@ -15,6 +15,8 @@ import { palette } from '../components/Ui';
 struct Index {
   @State private ready: boolean = false;
   @State private failed: string = '';
+  /** The theme switches by rebuilding the shell, so every palette() re-reads it. */
+  @StorageLink('dark') dark: boolean = false;
 
   aboutToAppear(): void {
     try {
@@ -39,7 +41,13 @@ struct Index {
   build() {
     Stack() {
       if (this.ready) {
-        AppShell()
+        if (this.dark) {
+          AppShell({ themeEpoch: 1 })
+            .id('shell-dark')
+        } else {
+          AppShell({ themeEpoch: 0 })
+            .id('shell-light')
+        }
       } else {
         Column({ space: 8 }) {
           Text('Wi-Fi Heatmapper')

@@ -48,6 +48,7 @@ import { getLogger } from '../common/Log';
 const logger = getLogger('floorplan');
 
 /** Enough measurements for a good map; the next-step hint stops there. */
+const AP_NOTE_ID: string = 'ap-note-field';
 const ENOUGH_POINTS: number = 12;
 const MIN_ZOOM: number = 1;
 const MAX_ZOOM: number = 8;
@@ -87,6 +88,7 @@ export struct FloorplanTab {
   @State private editingLabel: boolean = false;
   @State private labelDraft: string = '';
   @State private apNameDraft: string = '';
+  private apSaveTimer: number = -1;
   @State private apNoteDraft: string = '';
   @State private confirmDeletePoint: boolean = false;
   @State private confirmDeleteAp: boolean = false;
@@ -1028,19 +1030,22 @@ export struct FloorplanTab {
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
         AppInput({
-          text: ap.name,
+          text: this.apNameDraft,
           placeholder: 'Access point',
           onChanged: (value: string) => {
             this.apNameDraft = value;
+            this.scheduleApSave(ap);
           },
           onSubmit: () => {
-            this.saveAp(ap);
+            this.flushApSave(ap);
           },
         })
         Text('Note')
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
-        TextArea({ text: ap.note !== undefined ? ap.note : '', placeholder: 'Model, height, which way the antennas point' })
+        TextArea({ text: this.apNoteDraft, placeholder: 'Model, height, which way the antennas point' })
+          .id(AP_NOTE_ID)
+          .focusable(true)
           .height(72)
           .fontSize(TEXT_SM)
           .backgroundColor(palette().surface)
@@ -1049,9 +1054,13 @@ export struct FloorplanTab {
           .borderColor(palette().input)
           .onChange((value: string) => {
             this.apNoteDraft = value;
+            this.scheduleApSave(ap);
           })
           .onBlur(() => {
-            this.saveAp(ap);
+            this.flushApSave(ap);
+          })
+          .onClick(() => {
+            focusControl.requestFocus(AP_NOTE_ID);
           })
         Text(`x ${ap.x}, y ${ap.y}`)
           .fontSize(TEXT_XS)
@@ -1170,6 +1179,25 @@ export struct FloorplanTab {
       aps.push(updated);
     }
     AppStore.setAccessPoints(aps);
+  }
+
+  /** Commit the open access point's text after a pause in typing. */
+  private scheduleApSave(ap: AccessPoint): void {
+    if (this.apSaveTimer !== -1) {
+      clearTimeout(this.apSaveTimer);
+    }
+    this.apSaveTimer = setTimeout((): void => {
+      this.apSaveTimer = -1;
+      this.saveAp(ap);
+    }, 700);
+  }
+
+  private flushApSave(ap: AccessPoint): void {
+    if (this.apSaveTimer !== -1) {
+      clearTimeout(this.apSaveTimer);
+      this.apSaveTimer = -1;
+    }
+    this.saveAp(ap);
   }
 
   @Builder
