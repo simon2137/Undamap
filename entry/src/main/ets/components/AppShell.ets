@@ -292,13 +292,13 @@ export struct AppShell {
           Column() {
             this.surveyBar()
             if (this.tab === 0) {
-              FloorplanTab()
+              FloorplanTab({ theme: this.dark ? 1 : 0 })
             } else if (this.tab === 1) {
-              HeatmapsTab()
+              HeatmapsTab({ theme: this.dark ? 1 : 0 })
             } else if (this.tab === 2) {
-              PointsTab()
+              PointsTab({ theme: this.dark ? 1 : 0 })
             } else {
-              SettingsTab()
+              SettingsTab({ theme: this.dark ? 1 : 0 })
             }
           }
           .width('100%')

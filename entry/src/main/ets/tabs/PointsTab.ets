@@ -465,6 +465,9 @@ struct DeletePointsDialog {
 
 @Component
 export struct PointsTab {
+  /** 0 light, 1 dark: a changed value re-renders the palette */
+  @Prop theme: number = 0;
+
   /** bumped by AppStore.bump() after every change to the survey */
   @StorageLink('rev') rev: number = 0;
 

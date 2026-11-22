@@ -71,6 +71,9 @@ export class FloorplanTabState {
 
 @Component
 export struct FloorplanTab {
+  /** 0 light, 1 dark: a changed value re-renders the palette */
+  @Prop theme: number = 0;
+
   @State private frameW: number = 0;
   @State private frameH: number = 0;
   @State private zoom: number = 1;

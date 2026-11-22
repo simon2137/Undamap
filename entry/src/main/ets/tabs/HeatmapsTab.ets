@@ -394,6 +394,9 @@ struct HeatmapTileView {
 
 @Component
 export struct HeatmapsTab {
+  /** 0 light, 1 dark: a changed value re-renders the palette */
+  @Prop theme: number = 0;
+
   @State private selectedMetrics: string[] = ['signalStrength'];
   @State private selectedProperties: string[] = ['bitsPerSecond'];
   @State private asPercentage: boolean = true;

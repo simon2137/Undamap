@@ -48,6 +48,9 @@ const DELETE_HINT: string = 'Removes the floor plan image and all its points.';
 
 @Component
 export struct SettingsTab {
+  /** 0 light, 1 dark: a changed value re-renders the palette */
+  @Prop theme: number = 0;
+
   @StorageLink('rev') rev: number = 0;
 
   @State private copyOpen: boolean = false;
