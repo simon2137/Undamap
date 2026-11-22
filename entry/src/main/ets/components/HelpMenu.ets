@@ -90,8 +90,14 @@ export struct HelpMenu {
   onClose: () => void = () => {};
   /** "Report a problem" → ReportProblemDialog */
   onReport: () => void = () => {};
-  /** "About" → AboutDialog */
+  /** "About" → AboutDialog (kept in the API; the menu has three items, as upstream) */
   onAbout: () => void = () => {};
+  /** the moment the menu appeared: the opening tap must not close it */
+  private openedAt: number = 0;
+
+  aboutToAppear(): void {
+    this.openedAt = Date.now();
+  }
 
   build() {
     if (this.visible) {
@@ -101,6 +107,9 @@ export struct HelpMenu {
           .width('100%')
           .height('100%')
           .onClick(() => {
+            if (Date.now() - this.openedAt < 300) {
+              return;
+            }
             this.onClose();
           })
         Column({ space: 2 }) {
@@ -127,14 +136,6 @@ export struct HelpMenu {
             onSelect: () => {
               this.onClose();
               openUrl(getContext(this) as common.UIAbilityContext, RELEASES_URL);
-            },
-          })
-          HelpMenuItem({
-            label: 'About',
-            iconSymbol: 'sys.symbol.info_circle',
-            onSelect: () => {
-              this.onClose();
-              this.onAbout();
             },
           })
         }

@@ -390,7 +390,7 @@ export struct AppShell {
         .height('100%')
         .justifyContent(FlexAlign.End)
         .alignItems(HorizontalAlign.End)
-        .hitTestBehavior(HitTestMode.Transparent)
+        .hitTestBehavior(HitTestMode.None)
       }
 
       AboutDialog({
