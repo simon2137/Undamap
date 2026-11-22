@@ -89,6 +89,13 @@ export struct FloorplanTab {
   @State private labelDraft: string = '';
   @State private apNameDraft: string = '';
   private apSaveTimer: number = -1;
+  /** the selected access point's position, mirrored so the panel repaints */
+  @State private apX: number = 0;
+  @State private apY: number = 0;
+  /** the access point the finger is dragging, and where it started */
+  private dragApId: string = '';
+  private dragApFromX: number = 0;
+  private dragApFromY: number = 0;
   @State private apNoteDraft: string = '';
   @State private confirmDeletePoint: boolean = false;
   @State private confirmDeleteAp: boolean = false;
@@ -478,6 +485,8 @@ export struct FloorplanTab {
       this.selectedId = ap.id;
       this.apNameDraft = ap.name;
       this.apNoteDraft = ap.note !== undefined ? ap.note : '';
+      this.apX = ap.x;
+      this.apY = ap.y;
       return;
     }
     const point: SurveyPoint | null = this.hitPoint(imageX, imageY);
@@ -683,6 +692,10 @@ export struct FloorplanTab {
                       }),
                     PanGesture({ fingers: 1 })
                       .onActionUpdate((event: GestureEvent) => {
+                        if (this.dragApId !== '') {
+                          this.dragAccessPoint(event.offsetX, event.offsetY);
+                          return;
+                        }
                         if (this.zoom <= MIN_ZOOM) {
                           return;
                         }
@@ -703,9 +716,34 @@ export struct FloorplanTab {
                         this.cy = clamped.cy;
                         this.redraw();
                       })
-                      .onActionStart(() => {
+                      .onActionStart((event: GestureEvent) => {
                         this.lastPanX = 0;
                         this.lastPanY = 0;
+                        this.dragApId = '';
+                        if (this.placing || event.fingerList.length === 0) {
+                          return;
+                        }
+                        const finger = event.fingerList[0];
+                        const image: number[] = this.toImage([finger.localX, finger.localY]);
+                        const ap: AccessPoint | null = this.hitAp(image[0], image[1]);
+                        if (ap !== null) {
+                          this.dragApId = ap.id;
+                          this.dragApFromX = ap.x;
+                          this.dragApFromY = ap.y;
+                          this.selectedKind = 'accessPoint';
+                          this.selectedId = ap.id;
+                          this.apNameDraft = ap.name;
+                          this.apNoteDraft = ap.note !== undefined ? ap.note : '';
+                          this.apX = ap.x;
+                          this.apY = ap.y;
+                        }
+                      })
+                      .onActionEnd(() => {
+                        if (this.dragApId === '') {
+                          return;
+                        }
+                        this.dragApId = '';
+                        this.saveApPositions();
                       }),
                     PinchGesture({ fingers: 2 })
                       .onActionUpdate((event: GestureEvent) => {
@@ -1062,7 +1100,10 @@ export struct FloorplanTab {
           .onClick(() => {
             focusControl.requestFocus(AP_NOTE_ID);
           })
-        Text(`x ${ap.x}, y ${ap.y}`)
+        Text(`x ${this.apX}, y ${this.apY}`)
+          .fontSize(TEXT_XS)
+          .fontColor(palette().mutedForeground)
+        Text('Drag the marker to move it. It does not change the heat maps.')
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
       }
@@ -1177,6 +1218,46 @@ export struct FloorplanTab {
         updated.note = note;
       }
       aps.push(updated);
+    }
+    AppStore.setAccessPoints(aps);
+  }
+
+  /** Move the dragged marker, keeping it inside the plan. */
+  private dragAccessPoint(dx: number, dy: number): void {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return;
+    }
+    const fit: number = this.fit();
+    const scale: number = fit * this.zoom;
+    const planW: number = doc.dimensions.width;
+    const planH: number = doc.dimensions.height;
+    for (const ap of doc.accessPoints) {
+      if (ap.id !== this.dragApId) {
+        continue;
+      }
+      ap.x = Math.min(planW, Math.max(0, Math.round(this.dragApFromX + dx / scale)));
+      ap.y = Math.min(planH, Math.max(0, Math.round(this.dragApFromY + dy / scale)));
+      this.apX = ap.x;
+      this.apY = ap.y;
+      this.redraw();
+      return;
+    }
+  }
+
+  /** Put the dragged marker's position into the survey. */
+  private saveApPositions(): void {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return;
+    }
+    const aps: AccessPoint[] = [];
+    for (const ap of doc.accessPoints) {
+      const copy: AccessPoint = { id: ap.id, x: ap.x, y: ap.y, name: ap.name };
+      if (ap.note !== undefined) {
+        copy.note = ap.note;
+      }
+      aps.push(copy);
     }
     AppStore.setAccessPoints(aps);
   }

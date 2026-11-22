@@ -21,7 +21,7 @@ The whole app is ported, feature for feature, from the web app:
 
 | Tab | What it does here |
 | --- | --- |
-| **Floor plan** | the plan on its dotted plate, tap-to-measure, dots coloured by signal with their percentage, zoom and pan (1×–8×, the same steps and limits), access point markers with names and notes, the same hints and empty states |
+| **Floor plan** | the plan on its dotted plate, tap-to-measure, dots coloured by signal with their percentage, zoom and pan (1×–8×, the same steps and limits), access point markers with names and notes, dragged to the right spot, the same hints and empty states |
 | **Heat maps** | the same maps, the same IDW interpolation (power 3, the same radius rules), the same colour gradient and the same fixed/automatic scales per map, reading labels, per-map PNG download with legend and caption |
 | **Survey points** | the same 23 columns (9 shown by default), sorting, filtering, inline rename, the Used switch, bulk use/ignore/delete, 25 rows per page, CSV and JSON export |
 | **Settings** | what to measure (signal only / signal and speed), the speed test server and its setup checklist, test duration, UDP tests, advanced iperf3 options, survey download/copy/delete, access point names, usage counts |
