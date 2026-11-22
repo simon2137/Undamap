@@ -28,6 +28,27 @@ let available: boolean = false;
 /** The mock mode's sequence, so consecutive tests differ like real ones. */
 let mockStep: number = 0;
 
+/** set by stopIperfTest, so a running mock test gives up like a real one */
+let mockStopped: boolean = false;
+
+/**
+ * Wait, in small steps, so the mock takes as long as the real test would and
+ * can be cancelled. Returns false when the test was stopped.
+ */
+async function mockWait(seconds: number): Promise<boolean> {
+  const total: number = Math.max(1, Math.min(seconds, 10)) * 1000;
+  let waited: number = 0;
+  while (waited < total) {
+    if (mockStopped) {
+      return false;
+    }
+    const step: number = Math.min(100, total - waited);
+    await sleep(step);
+    waited += step;
+  }
+  return !mockStopped;
+}
+
 /** The developer mock mode (WIFI_HEATMAPPER_MOCK=1 in the web app). */
 function mockMode(): boolean {
   return AppStorage.get<boolean>('mockMode') ?? false;
@@ -149,8 +170,12 @@ export async function runIperfTest(
   extra: string[],
 ): Promise<IperfTestProperty> {
   if (mockMode()) {
-    // the web app's mock answers like iperf3 would, so the UI works offline
-    await sleep(250);
+    // the web app's mock answers like iperf3 would, so the UI works offline;
+    // it takes the configured duration, so the progress panel behaves as usual
+    mockStopped = false;
+    if (!(await mockWait(duration))) {
+      throw new IperfError('The speed test was stopped.');
+    }
     mockStep += 1;
     const wobble: number = ((mockStep * 7919) % 17) / 100;
     if (udp) {
@@ -225,6 +250,7 @@ export async function runIperfTest(
 
 /** Stop the running test at once (a cancelled measurement). */
 export function stopIperfTest(): void {
+  mockStopped = true;
   if (runningInstance === '') {
     return;
   }
