@@ -589,17 +589,18 @@ export struct AppShell {
   @Builder
   private pickerMenu() {
     Menu() {
-      MenuItem({ content: 'Upload an image' })
-        .onClick(() => {
-          this.upload();
-        })
+      // the plans first, the current one ticked, then the upload entry
       ForEach(AppStore.media, (name: string) => {
-        MenuItem({ content: name })
+        MenuItem({ content: AppStore.surveyName === name ? `\u2713  ${name}` : `    ${name}` })
           .onClick(() => {
             AppStore.flushSettings();
             AppStore.setFloorplan(name);
           })
       }, (name: string) => name)
+      MenuItem({ content: 'Upload an image' })
+        .onClick(() => {
+          this.upload();
+        })
     }
   }
 
