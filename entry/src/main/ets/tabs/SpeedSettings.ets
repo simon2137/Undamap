@@ -113,7 +113,7 @@ function isLocalAddress(parsed: ServerAddress): boolean {
 
 @Component
 export struct SpeedSettings {
-  @StorageLink('rev') rev: number = 0;
+  @StorageLink('rev') @Watch('onStoreChanged') rev: number = 0;
 
   @State private checking: boolean = false;
   /** the address the last connection test was made for */
@@ -121,6 +121,37 @@ export struct SpeedSettings {
   @State private checkedReachable: boolean = false;
   @State private checkedReason: string = '';
   @State private advancedOpen: boolean = false;
+  @State private serverDraft: string = '';
+  private serverSeeded: string = '';
+  private serverTimer: number = -1;
+
+  /** Seed the server field from the survey, once per stored value. */
+  private seedServerDraft(): void {
+    const stored: string = this.serverAddress();
+    if (stored !== this.serverSeeded) {
+      this.serverSeeded = stored;
+      this.serverDraft = stored;
+    }
+  }
+
+  private scheduleServerCommit(): void {
+    if (this.serverTimer !== -1) {
+      clearTimeout(this.serverTimer);
+    }
+    this.serverTimer = setTimeout((): void => {
+      this.serverTimer = -1;
+      this.commitServer();
+    }, 600);
+  }
+
+  private commitServer(): void {
+    const value: string = this.serverDraft.trim();
+    if (value !== this.serverSeeded) {
+      this.serverSeeded = value;
+      AppStore.patchSettings({ iperfServerAdrs: value });
+      AppStore.flushSettings();
+    }
+  }
 
   build() {
     Column({ space: 20 }) {
@@ -138,6 +169,14 @@ export struct SpeedSettings {
   }
 
   /* ---------- what to measure ---------- */
+
+  aboutToAppear(): void {
+    this.seedServerDraft();
+  }
+
+  onStoreChanged(): void {
+    this.seedServerDraft();
+  }
 
   @Builder
   measureMode() {
@@ -196,9 +235,27 @@ export struct SpeedSettings {
   serverField() {
     Row({ space: 8 }) {
       Column() {
-        AppInput({ text: this.serverAddress(), placeholder: '192.168.1.10', onChanged: (value: string) => {
-          this.setServer(value);
-        } })
+        TextInput({ text: this.serverDraft, placeholder: '192.168.1.10' })
+          .height(36)
+          .width('100%')
+          .fontSize(TEXT_SM)
+          .fontColor(palette().foreground)
+          .placeholderColor(palette().mutedForeground)
+          .backgroundColor(palette().surface)
+          .borderRadius(RADIUS_MD)
+          .borderWidth(1)
+          .borderColor(palette().input)
+          .padding({ left: 12, right: 12 })
+          .onChange((value: string) => {
+            this.serverDraft = value;
+            this.scheduleServerCommit();
+          })
+          .onSubmit(() => {
+            this.commitServer();
+          })
+          .onBlur(() => {
+            this.commitServer();
+          })
       }
       .layoutWeight(1)
       AppButton({

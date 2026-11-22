@@ -46,7 +46,10 @@ by up to 64 levels.
 
 The plan+heat raster is rendered by that native code at the plan's pixel size,
 the labels, markers, legend and caption are drawn by ArkUI on top of it, and
-the downloaded PNG contains the whole composition.
+the downloaded PNG contains the whole composition. If the native renderer
+returns an empty raster on a device (the emulator does that on some calls), the
+same maths runs in ArkTS at a reduced resolution and is scaled up, so a map is
+never blank.
 
 ### Speed test
 
@@ -81,7 +84,9 @@ hdc shell aa start -a EntryAbility -b com.hnykda.wifiheatmapper --ps mock true
 ```
 
 The header then shows a **Mock data** badge, the floor plan tab gains **Add
-sample points**, and measurements produce made-up signal values. The flag is
+sample points**, and measurements produce made-up signal values; the speed
+test also answers with synthetic iperf3 numbers (as the web app's mock does),
+so "Signal and speed" and the speed maps work without a server. The flag is
 per app start.
 
 ## What differs from the desktop app, and why

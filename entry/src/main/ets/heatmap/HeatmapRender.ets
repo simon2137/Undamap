@@ -244,18 +244,42 @@ export class HeatmapRender {
         triples[i * 3 + 1] = data[i].y;
         triples[i * 3 + 2] = (data[i].value - range.min) / span;
       }
-      const out = new ArrayBuffer(geometry.w * geometry.h * 4);
+      let out = new ArrayBuffer(geometry.w * geometry.h * 4);
+      const radius: number = influenceRadius(doc).radius;
       renderHeatmap(
         plan.pixels,
         out,
         geometry.w,
         geometry.h,
         triples,
-        influenceRadius(doc).radius,
+        radius,
         doc.minOpacity,
         doc.maxOpacity,
         lut,
       );
+      // The first call after a fresh buffer can come back empty on the
+      // emulator; an empty raster means the tile would show a white map.
+      if (!hasContent(out)) {
+        logger.warn('The heat layer came back empty; rendering it again.');
+        const retry = new ArrayBuffer(geometry.w * geometry.h * 4);
+        renderHeatmap(
+          plan.pixels,
+          retry,
+          geometry.w,
+          geometry.h,
+          triples,
+          radius,
+          doc.minOpacity,
+          doc.maxOpacity,
+          lut,
+        );
+        if (hasContent(retry)) {
+          out = retry;
+        } else {
+          logger.warn('The heat layer is still empty; using the ArkTS renderer.');
+          return await HeatmapRender.renderBaseCpu(doc, data, range, geometry, key);
+        }
+      }
       const options: image.InitializationOptions = {
         size: { width: geometry.w, height: geometry.h },
         pixelFormat: image.PixelMapFormat.RGBA_8888,
@@ -278,6 +302,86 @@ export class HeatmapRender {
       return { path: path, png: bytes };
     } catch (e) {
       logger.error(`Rendering the heat layer failed: ${e instanceof Error ? e.message : String(e)}`);
+      return empty;
+    }
+  }
+
+  /**
+   * The fallback renderer: the same picture computed in ArkTS at a reduced
+   * resolution (the tile scales it up). Used when the native renderer cannot
+   * be used on this device.
+   */
+  private static async renderBaseCpu(
+    doc: SurveyDocument,
+    data: MapDatum[],
+    range: HeatmapRange,
+    geometry: HeatmapGeometry,
+    key: string,
+  ): Promise<RasterResult> {
+    const empty: RasterResult = { path: '', png: null };
+    try {
+      const plan: PlanRaster | null = await HeatmapRender.planPixels(doc, geometry.w, geometry.h);
+      if (plan === null) {
+        return empty;
+      }
+      const factor: number = Math.min(1, 480 / Math.max(geometry.w, geometry.h));
+      const fw: number = Math.max(1, Math.round(geometry.w * factor));
+      const fh: number = Math.max(1, Math.round(geometry.h * factor));
+      const smallPlan = new Uint8Array(fw * fh * 4);
+      const planBytes = new Uint8Array(plan.pixels);
+      for (let y = 0; y < fh; y++) {
+        const sy: number = Math.min(geometry.h - 1, Math.floor((y + 0.5) / factor));
+        for (let x = 0; x < fw; x++) {
+          const sx: number = Math.min(geometry.w - 1, Math.floor((x + 0.5) / factor));
+          const from: number = (sy * geometry.w + sx) * 4;
+          const to: number = (y * fw + x) * 4;
+          smallPlan[to] = planBytes[from];
+          smallPlan[to + 1] = planBytes[from + 1];
+          smallPlan[to + 2] = planBytes[from + 2];
+          smallPlan[to + 3] = planBytes[from + 3];
+        }
+      }
+      const triples = new Float64Array(data.length * 3);
+      const span: number = range.max - range.min;
+      for (let i = 0; i < data.length; i++) {
+        triples[i * 3] = data[i].x * factor;
+        triples[i * 3 + 1] = data[i].y * factor;
+        triples[i * 3 + 2] = (data[i].value - range.min) / span;
+      }
+      const small = new Uint8Array(fw * fh * 4);
+      renderHeatmapCpu(
+        smallPlan,
+        small,
+        fw,
+        fh,
+        triples,
+        influenceRadius(doc).radius * factor,
+        doc.minOpacity,
+        doc.maxOpacity,
+        buildLut(doc.gradient),
+      );
+      const options: image.InitializationOptions = {
+        size: { width: fw, height: fh },
+        pixelFormat: image.PixelMapFormat.RGBA_8888,
+        alphaType: image.AlphaType.OPAQUE,
+        editable: false,
+      };
+      const pixelMap: image.PixelMap = await image.createPixelMap(small.buffer as ArrayBuffer, options);
+      const packer = image.createImagePacker();
+      const png: ArrayBuffer = await packer.packing(pixelMap, { format: 'image/png', quality: 100 });
+      packer.release();
+      pixelMap.release();
+      const path: string = `${SurveyStore.cacheDir()}/heatmap-${sanitizeFilename(key)}.png`;
+      const file = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+      try {
+        fs.writeSync(file.fd, png);
+      } finally {
+        fs.closeSync(file);
+      }
+      logger.info('fallback raster ' + fw + 'x' + fh);
+      return { path: path, png: new Uint8Array(png) };
+    } catch (e) {
+      logger.error(`The ArkTS heat renderer failed too: ${e instanceof Error ? e.message : String(e)}`);
       return empty;
     }
   }
@@ -513,6 +617,99 @@ export class HeatmapRender {
     ctx.font = `${fontPx * 0.85}px sans-serif`;
     ctx.fillText(right, geometry.margin + geometry.w, captionY);
   }
+}
+
+
+/**
+ * The same heat layer computed in ArkTS, at a reduced resolution. It is the
+ * safety net for devices where the native renderer cannot be used (and for
+ * the occasional call that comes back empty on an emulator); the result is
+ * scaled up by the Image that shows it.
+ */
+function renderHeatmapCpu(
+  plan: Uint8Array,
+  out: Uint8Array,
+  width: number,
+  height: number,
+  triples: Float64Array,
+  radius: number,
+  minOpacity: number,
+  maxOpacity: number,
+  lut: Uint8Array,
+): void {
+  const radiusSq: number = radius * radius;
+  for (let py = 0; py < height; py++) {
+    const y: number = py + 0.5;
+    for (let px = 0; px < width; px++) {
+      const x: number = px + 0.5;
+      let weightedSum: number = 0;
+      let weightTotal: number = 0;
+      for (let i = 0; i < triples.length; i += 3) {
+        const dx: number = x - triples[i];
+        const dy: number = y - triples[i + 1];
+        const distSq: number = dx * dx + dy * dy;
+        if (distSq < 1e-6) {
+          weightedSum = triples[i + 2];
+          weightTotal = 1;
+          break;
+        }
+        if (distSq > radiusSq) {
+          continue;
+        }
+        const weight: number = 1 / Math.pow(distSq, 1.5);
+        weightedSum += weight * triples[i + 2];
+        weightTotal += weight;
+      }
+      const idx: number = (py * width + px) * 4;
+      const bgAlpha: number = plan[idx + 3] / 255;
+      const bgR: number = Math.round(plan[idx] * bgAlpha);
+      const bgG: number = Math.round(plan[idx + 1] * bgAlpha);
+      const bgB: number = Math.round(plan[idx + 2] * bgAlpha);
+      if (weightTotal === 0) {
+        const veil: number = 255 * (1 - bgAlpha);
+        out[idx] = Math.min(255, Math.round(bgB + veil));
+        out[idx + 1] = Math.min(255, Math.round(bgG + veil));
+        out[idx + 2] = Math.min(255, Math.round(bgR + veil));
+        out[idx + 3] = 255;
+        continue;
+      }
+      let signal: number = weightedSum / weightTotal;
+      signal = Math.min(1, Math.max(0, signal));
+      let tt: number = 256 * signal - 0.5;
+      tt = Math.min(255, Math.max(0, tt));
+      const i0: number = Math.floor(tt);
+      const f: number = tt - i0;
+      const i1: number = Math.min(i0 + 1, 255);
+      const cr: number = lut[i0 * 4] * (1 - f) + lut[i1 * 4] * f;
+      const cg: number = lut[i0 * 4 + 1] * (1 - f) + lut[i1 * 4 + 1] * f;
+      const cb: number = lut[i0 * 4 + 2] * (1 - f) + lut[i1 * 4 + 2] * f;
+      const alpha: number = minOpacity + (maxOpacity - minOpacity) * signal;
+      const r1: number = Math.min(255, Math.round(cr * alpha + bgR * (1 - alpha)));
+      const g1: number = Math.min(255, Math.round(cg * alpha + bgG * (1 - alpha)));
+      const b1: number = Math.min(255, Math.round(cb * alpha + bgB * (1 - alpha)));
+      const a1: number = Math.min(255, Math.round(alpha * alpha * 255 + (bgAlpha * 255) * (1 - alpha)));
+      const white: number = 255 * (1 - a1 / 255);
+      out[idx] = Math.min(255, Math.round(b1 + white));
+      out[idx + 1] = Math.min(255, Math.round(g1 + white));
+      out[idx + 2] = Math.min(255, Math.round(r1 + white));
+      out[idx + 3] = 255;
+    }
+  }
+}
+
+/** Does the raster contain anything but the white background? */
+function hasContent(pixels: ArrayBuffer): boolean {
+  const view = new Uint8Array(pixels);
+  let nonWhite = 0;
+  for (let i = 0; i < view.length; i += 4000) {
+    if (view[i] < 250 || view[i + 1] < 250 || view[i + 2] < 250) {
+      nonWhite++;
+      if (nonWhite > 20) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /** 256 colour samples of the gradient, as the WebGL LUT texture. */

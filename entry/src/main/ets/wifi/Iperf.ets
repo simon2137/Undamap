@@ -25,6 +25,13 @@ export class IperfError extends Error {
 
 let probing: boolean = false;
 let available: boolean = false;
+/** The mock mode's sequence, so consecutive tests differ like real ones. */
+let mockStep: number = 0;
+
+/** The developer mock mode (WIFI_HEATMAPPER_MOCK=1 in the web app). */
+function mockMode(): boolean {
+  return AppStorage.get<boolean>('mockMode') ?? false;
+}
 
 /** Is the native client usable on this device? */
 export function iperf3Version(): string | null {
@@ -141,6 +148,34 @@ export async function runIperfTest(
   udp: boolean,
   extra: string[],
 ): Promise<IperfTestProperty> {
+  if (mockMode()) {
+    // the web app's mock answers like iperf3 would, so the UI works offline
+    await sleep(250);
+    mockStep += 1;
+    const wobble: number = ((mockStep * 7919) % 17) / 100;
+    if (udp) {
+      const jitter: number = 0.4 + ((mockStep * 37) % 23) / 10;
+      const lost: number = (mockStep * 13) % 7;
+      return {
+        bitsPerSecond: Math.round((95 + wobble * 20) * 1e6),
+        retransmits: 0,
+        jitterMs: Math.round(jitter * 10000) / 10000,
+        lostPackets: lost,
+        packetsReceived: Math.round(duration * 8000 - lost),
+        signalStrength: 0,
+      };
+    }
+    const base: number = reverse ? 820 : 610;
+    const value: number = base * (0.55 + wobble) * (reverse ? 1 : 1);
+    return {
+      bitsPerSecond: Math.round(value * 1e6),
+      retransmits: 0,
+      jitterMs: null,
+      lostPackets: null,
+      packetsReceived: null,
+      signalStrength: 0,
+    };
+  }
   if (iperf3Version() === null) {
     throw new IperfError('the native iperf3 client is not available');
   }
@@ -218,6 +253,9 @@ function toProperty(result: IperfNativeResult, udp: boolean): IperfTestProperty 
 
 /** A TCP connection check for "Test connection" and planSpeedTest(). */
 export async function canConnect(host: string, port: number, timeoutMs: number): Promise<boolean> {
+  if (mockMode()) {
+    return true;
+  }
   const tcp = socket.constructTCPSocketInstance();
   const family: number = host.indexOf(':') !== -1 ? 2 : 1;
   const address: socket.NetAddress = { address: host, port: port, family: family };
