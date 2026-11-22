@@ -655,7 +655,8 @@ export struct FloorplanTab {
             .aspectRatio(2)
             .justifyContent(FlexAlign.Center)
           } else {
-            Stack() {
+            Column() {
+              Stack() {
               Canvas(this.ctx)
                 .width(this.frameW)
                 .height(this.frameH)
@@ -768,9 +769,12 @@ export struct FloorplanTab {
               } else if (!Measurement.running && this.pointCount() < ENOUGH_POINTS) {
                 this.nextStepHint()
               }
+              }
+              .width(this.frameW)
+              .height(this.frameH)
             }
             .width('100%')
-            .alignContent(Alignment.Center)
+            .alignItems(HorizontalAlign.Center)
           }
         }
         .width('100%')
@@ -1124,8 +1128,7 @@ export struct FloorplanTab {
     const flipX: boolean = px + gap + popupWidth > this.frameW && px - gap - popupWidth >= 0;
     const left: number = flipX ? px - gap - popupWidth : px + gap;
     const top: number = Math.min(Math.max(8, py - 40), Math.max(8, this.frameH - 260));
-    // the canvas sits inside the plate's 20px padding
-    return { x: left + 20, y: top + 20 };
+    return { x: left, y: top };
   }
 
   private saveLabel(): void {
