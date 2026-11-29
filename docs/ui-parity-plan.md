@@ -344,7 +344,7 @@ S9：漂移有三个独立原因，**全部是 ArkUI 默认值**而非移植代�
 | 900 | 2 列 | — | — |
 | 1600 | 3 列 | 3 列 | 358（上游 357） |
 
-平板模拟器不能改窗口尺寸，2in1 模拟器又连不上 hdc，所以验证时把 `AppStorage` 的 `windowWidth` 依次钉在 700 / 900 / 1600。700 时瓦片 1110vp（上游单列 1112），1600 时 358vp（上游三列 357）。临时改动已还原。
+平板模拟器不能改窗口尺寸，所以验证时把 `AppStorage` 的 `windowWidth` 依次钉在 700 / 900 / 1600。700 时瓦片 1110vp（上游单列 1112），1600 时 358vp（上游三列 357）。临时改动已还原。2in1 模拟器已恢复可用，见 §9。
 
 ### 8.2 侧栏 Labels 区块（已修，`305cb11`）
 
@@ -395,3 +395,61 @@ bash scripts/ui-parity/measure-scan-latency.sh [serial]
 
 排到最后单独采一轮：桌面切 Dark theme，鸿蒙切主题后重采，色值单独比对。
 
+
+---
+
+## 9. 2in1 模拟器不可用的排查与恢复
+
+### 9.1 三个独立故障，逐个排掉
+
+| # | 现象 | 根因 | 处理 |
+| --- | --- | --- | --- |
+| 1 | `device list` 只有 tablet，2in1 的 Serial 为空 | 两个模拟器都抢 `127.0.0.1:5555`；平板 11:58 先起占了端口，2in1 13:43 启动时 `can't bind on socket port 5555`，退到 5557（bridge socket，不是 hdc 通道） | 停掉平板，并用 `-hdcPort 12000` 给 2in1 指定独立端口 |
+| 2 | 能绑上端口，但约 60 秒后 kernel panic | GPU：`express_gpu terminate with error -110` → `render_service` SIGSEGV → 关键服务 `foundation` 崩溃 → `bootfail ServiceCrash` → `ExecReboot panic` | 主机有 MuMu / Parsec 虚拟显示适配器，OpenGL 上下文落到了它们上面（`GLFW Error 65542: WGL: The driver does not appear to support OpenGL`）。**切到 AMD Radeon 780M 核显后不再复现** |
+| 3 | 首次 `devecocli run` 报 "check developer mode" | 新实例的开发者模式未就绪 | 重试即成功 |
+
+关键日志（故障 2）：
+
+```
+E [express_gpu_render.c(glfw_error_callback:1002)] GLFW Error (65542): WGL: The driver does not appear to support OpenGL
+express_gpu terminate with error -110 (try free with timer)
+[pid=1][Init][WARNING][init_signal_handler.c:63]Child process render_service(pid 2775) exit with signal : 11
+[pid=1][Init][INFO][boot_detector_init.cpp:223]bootfail ServiceCrash name: foundation
+[pid=1][Init][INFO][init_reboot.c:24]ExecReboot panic
+```
+
+### 9.2 恢复后的可用启动方式
+
+```powershell
+# 1. 先停掉会抢 5555 的平板
+devecocli emulator stop Harmony_Tablet_26
+
+# 2. 给 2in1 指定独立端口 + 冷启动（快照可能已被 panic 污染）
+& "C:/Program Files/Huawei/DevEco Studio/tools/emulator/Emulator.exe" `
+  -start Harmony_2in1_26 -hdcPort 12000 -bootmode coldboot
+
+# 3. 连接
+hdc tconn 127.0.0.1:12000
+devecocli run --device 127.0.0.1:12000
+```
+
+`Emulator.exe` 支持的启动参数里**没有 GPU 选项**（只有 `-hdcPort` / `-bootMode` / `-noWindow`），所以 GPU 只能从主机侧解决。`-noWindow` 实测会直接退出，不可用。
+
+### 9.3 2in1 上的实测结果
+
+2in1 是自由窗口形态，内容区 1045×662vp（不是平板的 1440×889），所以**不能直接套用平板那套坐标**。验证结论：
+
+- 应用安装、启动、窗口创建正常（`wifiheatmapper0`）。
+- Floor plan / Heat maps 页结构完整：页头、tab 条、工具栏、侧栏全部渲染。
+- 侧栏坐标与平板一致（`Colours and opacity` 529、`Labels` 574、`Radius` 676.5），说明布局按视口自适应，没有写死尺寸。
+- **网格断点在 2in1 上不生效为三列**：内容区仅 1045vp，画廊约 570vp，按视口宽度（1045）判定为 `md:grid-cols-2` 两列——与上游在 1045 宽窗口下的行为一致。
+
+### 9.4 仍未验证的部分
+
+2in1 新实例没有测量数据，平面图停在 "Loading floor plan"，因此以下三项在 2in1 上**尚未验证**，需先导入一张平面图或做一次测量：
+
+- 热图瓦片渲染与图例（S1/S10）
+- 平面图上的读数标签（S9 相关）
+- 导出 PNG（D6）
+
+要在 2in1 上补齐，最省事的做法是把平板实例的 `userdata` 里的 survey 数据导出后推入，或直接在 2in1 上点一次 `Upload your floor plan`。
