@@ -468,6 +468,22 @@ I WHM/wifi: scan settle 0 ms (REJECTED)
 
 注意：`Area.width` 返回的**已经是 vp**（实测浮窗下报 898.6，等于 946vp 减 48vp 内边距），不要再除 density。
 
+#### 8.5.2 Measured 列的日期格式（已修）
+
+上游（`PointsTable.tsx:351`、`PopupDetails.tsx:95`）写的是 `new Date(ts).toLocaleString()`。这是**区域相关**的调用：在浏览器默认的中文区域下它输出 `2026/10/25 18:00:00`（年/月/日，24 小时制，空格分隔）。
+
+本工程原先也调 `toLocaleString()`，但鸿蒙侧跟随的是**设备区域**，验收机是 en-US，于是输出 `10/25/2026 6:00:00 PM`：月/日/年、12 小时制、多了逗号。
+
+| | 格式 |
+| --- | --- |
+| 上游 | `2026/10/25 18:00:00` |
+| 修正前 | `10/25/2026 6:00:00 PM` |
+| 修正后 | `2026/10/25 18:00:00` |
+
+修正（`Format.ets` 的 `formatDateTime`）：把格式显式拼出来（`YYYY/MM/DD HH:mm:ss`，各段 `padStart(2, '0')`，小时取 `getHours()` 即 24 小时制），不再依赖区域设置。`PointsTab` 的 Measured 列改为调用它，`FloorplanTab` 的点详情本来就在调，两处同时对齐。
+
+实测（全屏，`uitest dumpLayout` 读文本）：14 行全部为 `2026/10/25 18:00:00` 形式，与上游逐字符一致。
+
 ### 8.6 暗色主题
 
 排到最后单独采一轮：桌面切 Dark theme，鸿蒙切主题后重采，色值单独比对。

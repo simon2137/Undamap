@@ -276,12 +276,28 @@ export function newAccessPoint(existing: AccessPoint[], x: number, y: number): A
   return ap;
 }
 
-/** A locale date and time, as the points table shows it. */
+/**
+ * A date and time in the form the points table shows: "2026/10/25 18:00:00".
+ *
+ * The web app writes `new Date(ts).toLocaleString()` (PointsTable.tsx:351),
+ * which is a locale call: in the browser it runs in (zh-CN) that prints
+ * "2026/10/25 18:00:00" — year first, 24-hour clock. Calling toLocaleString()
+ * here would instead follow the device locale, which on the acceptance tablet
+ * is en-US and prints "10/25/2026, 6:00:00 PM": month first, 12-hour clock,
+ * a comma and a different separator. The format is therefore spelled out, so
+ * the column reads the same whatever the device is set to.
+ */
 export function formatDateTime(timestamp: number): string {
   if (!Number.isFinite(timestamp) || timestamp === 0) {
     return '—';
   }
-  return new Date(timestamp).toLocaleString();
+  const d: Date = new Date(timestamp);
+  const month: string = String(d.getMonth() + 1).padStart(2, '0');
+  const day: string = String(d.getDate()).padStart(2, '0');
+  const hours: string = String(d.getHours()).padStart(2, '0');
+  const minutes: string = String(d.getMinutes()).padStart(2, '0');
+  const seconds: string = String(d.getSeconds()).padStart(2, '0');
+  return `${d.getFullYear()}/${month}/${day} ${hours}:${minutes}:${seconds}`;
 }
 
 /** The system locale, so the survey bar's date matches the rest of the UI. */

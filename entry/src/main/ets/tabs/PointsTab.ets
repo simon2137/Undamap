@@ -34,6 +34,7 @@ import {
   apHues,
   apKeyFor,
   apNameFor,
+  formatDateTime,
   formatMacAddress,
   pointName,
   rssiToPercentage,
@@ -1357,7 +1358,7 @@ export struct PointsTab {
       } else if (column.id === 'accessPoint') {
         this.accessPointCell(row)
       } else if (column.id === 'timestamp') {
-        Text(new Date(row.timestamp).toLocaleString())
+        Text(formatDateTime(row.timestamp))
           .fontSize(TEXT_SM)
           .fontColor(this.rowColor(row))
           .maxLines(1)
