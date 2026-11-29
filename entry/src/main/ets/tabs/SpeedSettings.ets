@@ -247,33 +247,33 @@ export struct SpeedSettings {
     return this.windowWidth >= 640;
   }
 
-  /** The radio of a "What to measure" card: 16vp, on the title's line. */
-  @Builder
-  radio(checked: boolean) {
-    Stack() {
-      Circle()
-        .width(16)
-        .height(16)
-        .fill(checked ? palette().brand : '#00000000')
-        .stroke(checked ? palette().brand : palette().input)
-        .strokeWidth(1)
-      if (checked) {
-        Circle()
-          .width(6)
-          .height(6)
-          .fill('#FFFFFF')
-      }
-    }
-    .width(16)
-    .height(16)
-    // the web radio is h-4 w-4 with mt-0.5, so it sits on the title's line
-    .margin({ top: 2 })
-  }
-
+  /**
+   * The two "What to measure" cards. Their radio is drawn inline, not through
+   * a `radio(checked: boolean)` builder: a builder's by-value parameters are
+   * fixed when it is called and never refreshed on a re-render, so the circles
+   * kept the state they were first drawn with while the borders followed the
+   * setting. Attributes that read `this.speedMode` directly are tracked.
+   */
   @Builder
   signalOnlyCard() {
     Row({ space: 12 }) {
-      this.radio(!this.speedMode)
+      Stack() {
+        Circle()
+          .width(16)
+          .height(16)
+          .fill(this.speedMode ? '#00000000' : palette().brand)
+          .stroke(this.speedMode ? palette().input : palette().brand)
+          .strokeWidth(1)
+        if (!this.speedMode) {
+          Circle()
+            .width(6)
+            .height(6)
+            .fill('#FFFFFF')
+        }
+      }
+      .width(16)
+      .height(16)
+      .margin({ top: 2 })
       Column({ space: 4 }) {
         Text(t('Signal only'))
           .fontSize(TEXT_SM)
@@ -302,7 +302,23 @@ export struct SpeedSettings {
   @Builder
   speedCard() {
     Row({ space: 12 }) {
-      this.radio(this.speedMode)
+      Stack() {
+        Circle()
+          .width(16)
+          .height(16)
+          .fill(this.speedMode ? palette().brand : '#00000000')
+          .stroke(this.speedMode ? palette().brand : palette().input)
+          .strokeWidth(1)
+        if (this.speedMode) {
+          Circle()
+            .width(6)
+            .height(6)
+            .fill('#FFFFFF')
+        }
+      }
+      .width(16)
+      .height(16)
+      .margin({ top: 2 })
       Column({ space: 4 }) {
         Text(t('Signal and speed'))
           .fontSize(TEXT_SM)
