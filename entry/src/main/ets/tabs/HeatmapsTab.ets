@@ -1143,7 +1143,11 @@ export struct HeatmapsTab {
 
   @Builder
   private labelsBlock() {
-    Column({ space: 8 }) {
+    // The web block is a plain <div>: the heading's own `mb-1.5` (6px) is the
+    // only gap before the switch row, and the paragraph adds `mt-1` (4px). A
+    // Column space here inserted another 8px after the heading and pushed
+    // everything below it down.
+    Column() {
       SectionTitle({ title: 'Labels' })
       Row({ space: 10 }) {
         AppSwitch({
@@ -1162,6 +1166,8 @@ export struct HeatmapsTab {
 
       Text('Put each measurement\'s value on its spot, on the colour of its dot on the floor plan.')
         .fontSize(TEXT_XS)
+        // the web paragraph is `mt-1 text-xs`
+        .margin({ top: 4 })
         .fontColor(palette().mutedForeground)
 
       if (this.doc() !== null && (this.doc() as SurveyDocument).showPointValues) {
