@@ -32,6 +32,31 @@ export function vpRatio(): number {
   }
 }
 
+/**
+ * The strokeWidth to hand to a Path so the stroke keeps its designed weight.
+ *
+ * The stroke goes through three conversions before it reaches the screen:
+ *
+ *  1. `strokeWidth` is a Length in **vp**, so ArkUI multiplies it by the
+ *     density to get the px it strokes the path with.
+ *  2. The Path's commands are drawn at 1 unit = 1 px (a lucide path is on a
+ *     24-unit grid, so it lands 24 px wide whatever box it sits in).
+ *  3. The whole Shape is then scaled by `vpRatio() * iconSize / 24` to reach
+ *     the requested vp size.
+ *
+ * So a raw lucide weight of 2 came out `2 * density^2 * iconSize / 24` px —
+ * on this device (density 2.15) a 12vp check drew a 4.6px stroke where 2.15px
+ * was meant, and every mark looked heavy. Measured on a real device.
+ *
+ * What we want is the weight expressed on the 24-unit grid at the size the
+ * icon really occupies: `weight * iconSize * density / 24` px. Equating the
+ * two and cancelling leaves just `weight / density` — the iconSize cancels
+ * out, because the scale already carries it.
+ */
+export function iconStroke(weight: number): number {
+  return weight / vpRatio();
+}
+
 /** The palette of the current theme. */
 export function palette(): Palette {
   const dark: boolean = AppStorage.get<boolean>('dark') ?? false;
@@ -70,7 +95,7 @@ export struct AppIcon {
         Path()
           .commands(this.path)
           .stroke(this.color)
-          .strokeWidth(this.strokeWidth)
+          .strokeWidth(iconStroke(this.strokeWidth))
           .strokeLineCap(LineCapStyle.Round)
           .strokeLineJoin(LineJoinStyle.Round)
           .fill(Color.Transparent)
@@ -94,7 +119,7 @@ export struct GithubIcon {
       Path()
         .commands(GITHUB)
         .stroke(this.color)
-        .strokeWidth(2)
+        .strokeWidth(iconStroke(2))
         .strokeLineCap(LineCapStyle.Round)
         .strokeLineJoin(LineJoinStyle.Round)
         .fill(Color.Transparent)
@@ -122,13 +147,13 @@ export struct BrandMark {
       Path()
         .commands('M4.5 12.5a9 9 0 0 1 15 0')
         .stroke(this.color)
-        .strokeWidth(1.8)
+        .strokeWidth(iconStroke(1.8))
         .strokeLineCap(LineCapStyle.Round)
         .fill(Color.Transparent)
       Path()
         .commands('M8 16a4.5 4.5 0 0 1 8 0')
         .stroke(this.color)
-        .strokeWidth(1.8)
+        .strokeWidth(iconStroke(1.8))
         .strokeLineCap(LineCapStyle.Round)
         .fill(Color.Transparent)
       // <circle cx="12" cy="19.5" r="2"> as a path, so it scales with the rest

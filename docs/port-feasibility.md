@@ -116,6 +116,7 @@ Tauri 2 桌面壳（desktop/src-tauri）                 ← 窗口只加载 lau
 | **D9** | 设备形态 | 上游响应式（`sm:` 断点） | 本工程仅 `tablet` / `2in1` | 需另做 phone 布局 | 1:1 仅在声明的形态内成立 |
 | **D10** | 点阵底板 | 上游用 CSS `radial-gradient(circle, token 1px, transparent 1px)` + `background-size: 16px 16px` 平铺；ArkUI 无等价的 `radial-gradient` 背景 | 平面图底板少一层 1px 点阵纹理；亮色下 `#CBCFD7` 落在 `#FCFCFD` 上对比极低，肉眼几乎看不出，**暗色下 `#373B43` 落在 `#181A20` 上非常明显** | 已用 `Canvas` + `fillRect` 逐点绘制复原（16vp 网格、1vp 点、从 (8,8) 起） | 点阵存在且网格步长 16、点径 1；`plateDot` 令牌随主题切换 |
 | **D11** | 栅格断点的可视宽度上限 | Tailwind 断点按**视口** px 判定（md 768 / 2xl 1536）；本工程按 `windowWidth` vp 判定，而 vp = px ÷ density | 验收机 DAL-W20 的 density = 2.15，全屏仅 3036 ÷ 2.15 = **1412vp**，达不到 2xl 的 1536 → **该机永远看不到 3 列**；PC 桌面浮窗 2034px = **946vp**，与全屏同为 2 列 | 不可消除：这是设备物理宽度与系统缩放共同决定的。要覆盖 3 列需 density ≈ 1.98 以下的更大屏，或临时调低系统显示缩放 | 已实测浮窗 946vp 与全屏 1412vp 均判为 2 列，与桌面端同宽视口一致；3 列分支在该机不可达，登记为环境限制而非实现缺陷 |
+| **D12** | 图标描边粗细 | lucide 路径按 24 单位网格绘制，`stroke-width: 2` 是**网格单位**；ArkUI 的 `strokeWidth` 是 **vp**，且 `Path` 命令按 1 单位 = 1px 绘制、整幅 `Shape` 再被 `vpRatio() * iconSize / 24` 缩放 | 直接把 lucide 的 2 传进去会被换算三次（×density 得 px、×scale 得 vp 尺寸），线宽变成 `2 * density^2 * iconSize / 24` px。实测 12vp 勾选标记画出 **4.6px**，应为 2.15px，全线图标看起来偏粗一档 | **可消除**：`iconStroke(weight) = weight / density`（iconSize 已被 scale 承载，约掉）。实测 12vp 勾选 2.15px（目标 2.15）、16vp 帮助图标 2.70–2.81px（目标 2.87，抗锯齿量级） | 同一批图标在 density 2.15 下：12vp 类线宽 2.15±0.1px、16vp 类 2.87±0.2px；与桌面端同尺寸图标观感一致 |
 
 #### D1 的量化结果（1440 视口实测，同一批字符串）
 
@@ -149,9 +150,9 @@ Tauri 2 桌面壳（desktop/src-tauri）                 ← 窗口只加载 lau
 5. **文案逐字一致**；
 6. 交互位置与触发方式一致；
 7. 状态齐全（空态、加载、错误、hover、focus、disabled）；
-8. 偏差显式登记（即上表 D1–D10）。
+8. 偏差显式登记（即上表 D1–D12）。
 
-`port-spec/` 里已有的 `[N/A on HarmonyOS]`（10 处）、`[UNCLEAR]`（2 处）、`[DECIDE]`（9 处）标记就是这个思路，本文件的 D1–D10 是其补充。
+`port-spec/` 里已有的 `[N/A on HarmonyOS]`（10 处）、`[UNCLEAR]`（2 处）、`[DECIDE]`（9 处）标记就是这个思路，本文件的 D1–D12 是其补充。
 
 ---
 
@@ -297,7 +298,7 @@ Tauri 2 桌面壳（desktop/src-tauri）                 ← 窗口只加载 lau
 | BSSID 随机化导致 AP 绑定失效 | 中 | 高 | 真机确认；必要时申请系统权限或改用 SSID+频段启发式 |
 | iperf3 数值偏差 | 中 | 高 | 按 7.2 对表；文档标注差异 |
 | 导出 PNG 分辨率不足 | 高（已发生） | 中 | 原生侧整幅合成（D6） |
-| 材质/动效观感差异被当成 bug | 高 | 低 | 用本文 D1–D10 提前登记 |
+| 材质/动效观感差异被当成 bug | 高 | 低 | 用本文 D1–D12 提前登记 |
 | 上游继续迭代，差距扩大 | 中 | 中 | `scripts/sync-upstream.ps1` 定期对表（见 `UPSTREAM.md`） |
 | 未签名 HAP 无法分发 | 确定 | 中 | 发布前配 AGC 证书 |
 
@@ -307,7 +308,7 @@ Tauri 2 桌面壳（desktop/src-tauri）                 ← 窗口只加载 lau
 
 | 阶段 | 内容 | 产出 |
 | --- | --- | --- |
-| **P0** | 结案可行性；把 D1–D10 写入验收标准 | 本文档 |
+| **P0** | 结案可行性；把 D1–D12 写入验收标准 | 本文档 |
 | **P1（已完成）** | 追平 1.0.0：`nearby-networks` 数据层 → 采集 → Scanned signal 热图 → 详情联动 | 分支 `feat/upstream-1.0.0`，见 §6.4 |
 | **P2（下一步）** | 真机验证 + iperf3 数值对表 | 验证报告 |
 | **P3** | 收尾：D6 导出分辨率、签名、发布 | 可分发 HAP |

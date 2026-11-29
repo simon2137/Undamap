@@ -429,6 +429,29 @@ I WHM/wifi: scan settle 0 ms (REJECTED)
 
 验证：连点触发 2 次 REJECTED 后，落盘的 `Demo_flat.png.json` 中这两个点位 `nearby` 为 `null`，其余点位正常带 23–25 个 AP，确认没有串数据。
 
+#### 8.4.4 图标描边过粗的根因与修正（已完成）
+
+现象：全部图标的线条都比桌面端粗一档，勾选标记尤其明显。
+
+根因是 `strokeWidth` 被换算三次。lucide 的 `stroke-width: 2` 是**24 单位网格上的单位**，而 ArkUI 里：
+
+1. `strokeWidth` 是 **vp** 长度 → 系统乘 density 得到描边用的 px；
+2. `Path` 的命令按 1 单位 = 1px 绘制（lucide 的 24 单位网格就落在 24px 上），`Shape` 的 viewPort 被忽略；
+3. 整幅 `Shape` 再被 `vpRatio() * iconSize / 24` 缩放到目标 vp 尺寸。
+
+于是原始值 2 最终画出 `2 * density^2 * iconSize / 24` px。density 2.15 下，12vp 的勾选标记画出 **4.6px**，而它应当是 2.15px——正好差 density 倍，这就是"整体偏粗"的来源。
+
+修正：新增 `iconStroke(weight) = weight / density`（`Ui.ets`），在 `AppIcon` / `GithubIcon` / `BrandMark` 三处替换原来的裸值。iconSize 在推导中会约掉，因为缩放那一步已经承载了它。
+
+实测（真机 DAL-W20，density 2.15，`uitest screenCap` 无损 PNG 逐行积分法，45° 斜臂的水平截距 ÷ √2）：
+
+| 图标 | 尺寸 | 修正前 | 修正后 | 目标 | 判定 |
+| --- | --- | --- | --- | --- | --- |
+| 侧栏勾选标记 `CHECK` | 12vp | 4.60px | **2.15px** | 2.15px | 一致 |
+| 顶部帮助 `CIRCLE_HELP` 环壁 | 16vp | ≈4.0px | **2.70–2.81px** | 2.87px | 差 2–6%，抗锯齿量级 |
+
+已登记为偏差表 D12（可消除类）。
+
 ### 8.5 字体收敛口径（已确认）
 
 在 14 / 15 / 16 / 18px 四档比对同字符串宽度：差率 **>3% 登记为 D 表例外**，≤3% 用 `letterSpacing` 微调。
