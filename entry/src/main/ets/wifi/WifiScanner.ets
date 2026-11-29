@@ -12,7 +12,7 @@ import { wifiManager } from '@kit.ConnectivityKit';
 import { abilityAccessCtrl, common, Permissions } from '@kit.AbilityKit';
 import { WifiResults, WifiScanResults } from '../model/Types';
 import { emptyWifiResults } from '../model/Defaults';
-import { percentageToRssi, rssiToPercentage } from '../model/Format';
+import { normalizeMacAddress, percentageToRssi, rssiToPercentage } from '../model/Format';
 import { getLogger } from '../common/Log';
 
 const logger = getLogger('wifi');
@@ -119,7 +119,10 @@ export class WifiScanner {
       }
       const reading: WifiResults = emptyWifiResults();
       reading.ssid = info.ssid;
-      reading.bssid = info.bssid;
+      // HarmonyOS hands back "7c:35:4a:fb:eb:b4"; every backend of the web
+      // app normalises at the point it reads the system (wifiScanner-*.ts),
+      // and a survey file stores the bare 12 hex digits.
+      reading.bssid = normalizeMacAddress(info.bssid);
       reading.rssi = info.rssi;
       reading.signalStrength = rssiToPercentage(info.rssi);
       reading.channel = channelFromFrequency(info.frequency);
@@ -205,7 +208,7 @@ export class WifiScanner {
       for (const item of list) {
         const reading: WifiResults = emptyWifiResults();
         reading.ssid = item.ssid;
-        reading.bssid = item.bssid;
+        reading.bssid = normalizeMacAddress(item.bssid);
         reading.rssi = item.rssi;
         reading.signalStrength = rssiToPercentage(item.rssi);
         reading.channel = channelFromFrequency(item.frequency);
@@ -214,7 +217,7 @@ export class WifiScanner {
         reading.txRate = 0;
         reading.phyMode = phyModeOfCategory(item.supportedWifiCategory);
         reading.security = securityName(item.securityType);
-        reading.currentSSID = item.bssid === currentBssid;
+        reading.currentSSID = reading.bssid === currentBssid;
         reading.noise = null;
         results.push(reading);
       }
@@ -355,10 +358,11 @@ export function securityName(type: wifiManager.WifiSecurityType): string {
 
 /** The security of the access point with this BSSID, or "". */
 async function securityForBssid(bssid: string): Promise<string> {
+  const target: string = normalizeMacAddress(bssid);
   try {
     const list = await wifiManager.getScanInfoList();
     for (const item of list) {
-      if (item.bssid === bssid) {
+      if (normalizeMacAddress(item.bssid) === target) {
         return securityName(item.securityType);
       }
     }

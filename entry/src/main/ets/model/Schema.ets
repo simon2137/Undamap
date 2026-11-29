@@ -41,6 +41,7 @@ import {
   mediaUrlFor,
 } from './Defaults';
 import { IPERF_TEST_KEYS, iperfArgsProblem, migrateIperfTemplate } from './IperfCommands';
+import { normalizeMacAddress } from './Format';
 
 export class SurveyFileError extends Error {
   constructor(message: string) {
@@ -179,7 +180,10 @@ export function parseWifiResults(v: JsonValue | undefined): WifiResults {
   }
   const wifi: WifiResults = {
     ssid: strOr(rec['ssid'], ''),
-    bssid: strOr(rec['bssid'], ''),
+    // normalised on the way in as well as on the way out: an earlier build
+    // stored HarmonyOS' "7c:35:4a:fb:eb:b4" verbatim, and formatMacAddress()
+    // assumes the bare 12 hex digits every other backend writes.
+    bssid: normalizeMacAddress(strOr(rec['bssid'], '')),
     rssi: numOr(rec['rssi'], 0),
     signalStrength: numOr(rec['signalStrength'], 0),
     channel: numOr(rec['channel'], 0),
@@ -232,7 +236,7 @@ export function parseNearbyNetwork(v: JsonValue | undefined): NearbyNetwork | nu
   }
   const nearby: NearbyNetwork = {
     ssid: strOr(rec['ssid'], ''),
-    bssid: bssid as string,
+    bssid: normalizeMacAddress(bssid as string),
     rssi: numOr(rec['rssi'], 0),
     signalStrength: numOr(rec['signalStrength'], 0),
     channel: numOr(rec['channel'], 0),

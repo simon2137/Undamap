@@ -391,7 +391,7 @@ phyMode, channelWidth, band, currentSSID, strongestSSID`.
 | Field | Type | Fallback on read | Meaning |
 |---|---|---|---|
 | `ssid` | `string` | `""` | network name |
-| `bssid` | `string` | `""` | AP MAC, usually 12 lowercase hex chars (no punctuation) |
+| `bssid` | `string` | `""` | AP MAC, always 12 lowercase hex chars, no punctuation. Every backend normalises at the point it reads the system (`wifiScanner-*.ts`); HarmonyOS returns `"7c:35:4a:fb:eb:b4"`, so `WifiScanner` normalises too |
 | `rssi` | `number` | `0` | dBm; `0` means "no reading" |
 | `noise` | `number?`/`null?` | `undefined` | dBm noise floor; **only some platforms report it**. Missing ⇒ key absent from the file. `null` is also legal |
 | `signalStrength` | `number` | `0` | **percent**, 0–100 |
