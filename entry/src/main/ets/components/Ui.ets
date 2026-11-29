@@ -139,7 +139,15 @@ export struct BrandMark {
     }
     .width(this.iconSize)
     .height(this.iconSize)
-    .scale({ x: vpRatio() * this.iconSize / 24, y: vpRatio() * this.iconSize / 24 })
+    // ArkUI draws the Path commands at 1 unit = 1 px and ignores the Shape's
+    // viewPort, so a 24-unit path renders 24 px whatever box it sits in; the
+    // scale below turns that into the requested vp size. It must scale about
+    // the TOP-LEFT corner, not the default centre: the mark only spans x 4.5
+    // to 19.5 of the 24-unit grid, so a centre-anchored scale pushed the
+    // glyph out of its box (measured at vp 15..32.5 instead of 28.5..43.5).
+    // The sibling icons can keep the default centre because their artwork
+    // fills the whole 24-unit box.
+    .scale({ x: vpRatio() * this.iconSize / 24, y: vpRatio() * this.iconSize / 24, centerX: 0, centerY: 0 })
   }
 }
 

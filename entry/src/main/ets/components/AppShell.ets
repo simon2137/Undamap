@@ -82,6 +82,8 @@ export struct AppShell {
   @State private labelPlan: string = '';
   @State private labelMode: string = 'Signal only';
   @State private labelSpeedProblem: string = '';
+  /** measured label widths per tab, so the active rule spans the text */
+  @State private tabW: number[] = [0, 0, 0, 0];
   @State private labelPoints: string = 'none yet';
   @State private labelLastMeasured: number = 0;
   /** the tab badge: a state mirror, so it repaints with the survey */
@@ -458,9 +460,8 @@ export struct AppShell {
   private tabItem(label: string, index: number) {
     // h-14 (56px) like the web trigger, with the active rule as the web's
     // `after:inset-x-3 after:bottom-0 after:h-0.5`: text-width only and flush
-    // with the header's bottom edge. A Stack pins the rule to the bottom; the
-    // label is centred in the full height.
-    Stack({ alignContent: Alignment.Bottom }) {
+    // with the header's bottom edge.
+    Column({ space: 0 }) {
       Row({ space: 6 }) {
         Text(label)
           .fontSize(TEXT_SM)
@@ -474,16 +475,32 @@ export struct AppShell {
             .padding({ left: 6, right: 6, top: 1, bottom: 1 })
         }
       }
-      .height(56)
+      .layoutWeight(1)
       .alignItems(VerticalAlign.Center)
+      .onAreaChange((_o: Area, n: Area) => {
+        // remember the label's width so the active rule can match it
+        const w: number = Number(n.width);
+        if (w > 0 && Math.abs(w - this.tabW[index]) >= 0.5) {
+          this.tabW[index] = w;
+        }
+      })
 
+      // The rule must be given an explicit width: a Row() with no children and
+      // no width collapses to zero, which is why the active tab had no
+      // underline at all (no brand-coloured pixel anywhere in the header).
+      // width('100%') is wrong here - inside the header's Row it resolves to the
+      // remaining space and drew a 480vp bar across every tab. The label's
+      // measured width is the only value that matches the web's `inset-x-3`
+      // rule, so the row above reports it and the rule follows it.
       Row()
+        .width(this.tabW[index] > 0 ? this.tabW[index] : 0)
         .height(2)
         .borderRadius(1)
         .backgroundColor(this.tab === index ? palette().brand : '#00000000')
     }
     .height(56)
     .padding({ left: 12, right: 12 })
+    .alignItems(HorizontalAlign.Start)
     .onClick(() => {
       AppStore.setTab(index);
     })

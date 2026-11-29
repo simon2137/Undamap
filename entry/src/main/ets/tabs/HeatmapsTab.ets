@@ -421,6 +421,8 @@ export struct HeatmapsTab {
   /** "" is a hidden network's real name, so a pick needs its own flag */
   @State private networkPicked: boolean = false;
   @State private scanSplit: string = 'best';
+  /** the gallery's measured width in vp, for the grid's column count */
+  @State private galleryW: number = 0;
   @StorageLink('rev') @Watch('onStoreChanged') rev: number = 0;
 
   private renderSeq: number = 0;
@@ -1374,42 +1376,107 @@ export struct HeatmapsTab {
         }
         .width('100%')
       } else {
-        Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
-          ForEach(this.rendered, (item: MapRender) => {
-            Column({ space: 6 }) {
-              if (item.error !== '') {
-                EmptyTile({ title: item.title, body: item.error })
-              } else {
-                HeatmapTileView({
-                  item: item,
-                  asPercentage: this.asPercentage,
-                  showControls: true,
-                  onEnlarge: () => {
-                    this.enlargedKey = item.spec.key;
-                  },
-                })
-              }
-              Row() {
-                Text(item.title)
-                  .fontSize(TEXT_SM)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(palette().foreground)
+        // Upstream is a CSS grid (Heatmaps.tsx: `grid gap-5` plus
+        // `wanted.length <= 1 ? grid-cols-1 : md:grid-cols-2 2xl:grid-cols-3`),
+        // so the column count follows the item count and the container width,
+        // never a fixed percentage of the row. A single map therefore fills the
+        // column; a fixed width('48%') shrank it to 534vp where the desktop
+        // draws 1112px.
+        Column({ space: 20 }) {
+          ForEach(this.mapRows(), (row: MapRender[]) => {
+            Row({ space: 20 }) {
+              ForEach(row, (item: MapRender) => {
+                this.mapTile(item)
+              }, (item: MapRender) => item.spec.key)
+              // keep the tiles of an incomplete last row at their column width
+              ForEach(this.padSlots(row.length), () => {
                 Blank()
-                Text(`${item.count} point${item.count === 1 ? '' : 's'}`)
-                  .fontSize(TEXT_XS)
-                  .fontColor(palette().mutedForeground)
-              }
-              .width('100%')
+                  .layoutWeight(1)
+              })
             }
-            .width('48%')
-            .margin({ bottom: 16, right: '2%' })
-          }, (item: MapRender) => item.spec.key)
+            .width('100%')
+            .alignItems(VerticalAlign.Top)
+          }, (row: MapRender[]) => row.length > 0 ? row[0].spec.key : 'row')
         }
         .width('100%')
+        .onAreaChange((_oldValue: Area, newValue: Area) => {
+          const w: number = Number(newValue.width);
+          if (w > 0 && Math.abs(w - this.galleryW) >= 1) {
+            this.galleryW = w;
+          }
+        })
       }
     }
     .alignItems(HorizontalAlign.Start)
     .width('100%')
+  }
+
+  /**
+   * The grid's column count, mirroring the upstream classes: one map fills the
+   * row (`grid-cols-1`), otherwise two columns from the `md` breakpoint (768px)
+   * and three from `2xl` (1536px). Below `md` it stays a single column, which is
+   * what a phone-width window would get.
+   */
+  private mapColumns(): number {
+    if (this.rendered.length <= 1) {
+      return 1;
+    }
+    if (this.galleryW >= 1536) {
+      return 3;
+    }
+    return this.galleryW >= 768 ? 2 : 1;
+  }
+
+  /** The prepared maps sliced into rows of `mapColumns()` items. */
+  private mapRows(): MapRender[][] {
+    const cols: number = this.mapColumns();
+    const rows: MapRender[][] = [];
+    for (let i = 0; i < this.rendered.length; i += cols) {
+      rows.push(this.rendered.slice(i, i + cols));
+    }
+    return rows;
+  }
+
+  /** Empty slots needed to keep an incomplete last row's tiles at column width. */
+  private padSlots(filled: number): number[] {
+    const cols: number = this.mapColumns();
+    const missing: number = cols - filled;
+    const slots: number[] = [];
+    for (let i = 0; i < missing; i++) {
+      slots.push(i);
+    }
+    return slots;
+  }
+
+  @Builder
+  private mapTile(item: MapRender) {
+    Column({ space: 6 }) {
+      if (item.error !== '') {
+        EmptyTile({ title: item.title, body: item.error })
+      } else {
+        HeatmapTileView({
+          item: item,
+          asPercentage: this.asPercentage,
+          showControls: true,
+          onEnlarge: () => {
+            this.enlargedKey = item.spec.key;
+          },
+        })
+      }
+      Row() {
+        Text(item.title)
+          .fontSize(TEXT_SM)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(palette().foreground)
+        Blank()
+        Text(`${item.count} point${item.count === 1 ? '' : 's'}`)
+          .fontSize(TEXT_XS)
+          .fontColor(palette().mutedForeground)
+      }
+      .width('100%')
+    }
+    .layoutWeight(1)
+    .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
