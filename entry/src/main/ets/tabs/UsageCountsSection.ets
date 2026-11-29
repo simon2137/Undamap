@@ -8,7 +8,8 @@
  * 'usageCountsEnabled' (on by default). The "What's sent" sample request of
  * the web app is therefore not shown: there is no exact request to show.
  */
-import { AppIcon, AppSwitch, palette, TEXT_BASE, TEXT_SM, TEXT_XS } from '../components/Ui';
+import { AppIcon, AppSwitch, palette, FormSection, TEXT_SM, TEXT_XS } from '../components/Ui';
+import { CHEVRON_DOWN } from '../common/Icons';
 
 const DESCRIPTION: string =
   'Anonymous counts of installs, app starts and measurements. Never network names, addresses or results.';
@@ -25,25 +26,17 @@ export struct UsageCountsSection {
   @State private whyOpen: boolean = false;
 
   build() {
-    Column({ space: 24 }) {
-      Text('')
-        .fontSize(0)
-        .width(0)
-        .height(0)
-        .id('usage-rev-' + this.rev)
-      Column({ space: 4 }) {
-        Text('Usage counts')
-          .fontSize(TEXT_BASE)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(palette().foreground)
-        Text(DESCRIPTION)
-          .fontSize(TEXT_SM)
-          .fontColor(palette().mutedForeground)
-      }
-      .width('100%')
-      .alignItems(HorizontalAlign.Start)
-
+    FormSection({
+      title: 'Usage counts',
+      description: DESCRIPTION,
+      last: true,
+    }) {
       Column({ space: 20 }) {
+        Text('')
+          .fontSize(0)
+          .width(0)
+          .height(0)
+          .id('usage-rev-' + this.rev)
         Row({ space: 12 }) {
           AppSwitch({
             checked: this.usageCountsEnabled,
@@ -82,7 +75,7 @@ export struct UsageCountsSection {
               .fontColor(palette().foreground)
               .layoutWeight(1)
             Row() {
-              AppIcon({ symbol: 'sys.symbol.chevron_down', iconSize: 16, color: palette().mutedForeground })
+              AppIcon({ path: CHEVRON_DOWN, iconSize: 16, color: palette().mutedForeground })
             }
             .rotate({ angle: this.whyOpen ? 180 : 0 })
           }
@@ -104,9 +97,6 @@ export struct UsageCountsSection {
       .width('100%')
       .alignItems(HorizontalAlign.Start)
     }
-    .width('100%')
-    .padding({ top: 24, bottom: 24 })
-    .alignItems(HorizontalAlign.Start)
   }
 
   private statusText(): string {

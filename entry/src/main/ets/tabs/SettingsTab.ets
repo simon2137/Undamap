@@ -16,8 +16,8 @@ import {
   AppButton,
   AppDivider,
   FormRow,
+  FormSection,
   palette,
-  TEXT_BASE,
   TEXT_SM,
   TEXT_XS,
 } from '../components/Ui';
@@ -28,13 +28,9 @@ import { CopySettingsDialog } from './CopySettingsDialog';
 import { ApNamesSection } from './ApNamesSection';
 import { UsageCountsSection } from './UsageCountsSection';
 import { exportSurveyJson } from './ExportActions';
+import { COPY, DOWNLOAD, TRASH_2 } from '../common/Icons';
 
 const MONO_FONT: string = 'monospace';
-/** lucide's Copy, the "Copy settings from…" trigger's icon. */
-const COPY_PATH: string =
-  'M9 9h11a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1Z M15 9V5a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h5';
-/** lucide's Download. */
-const DOWNLOAD_PATH: string = 'M12 3v12 M7 10l5 5 5-5 M4 21h16';
 
 const MEASUREMENT_DESCRIPTION: string =
   'What happens when you click the floor plan. The signal is always measured; speed is optional and needs a second computer. Each survey keeps its own choice.';
@@ -65,14 +61,13 @@ export struct SettingsTab {
         .id('rev-' + this.rev)
       Column({ space: 0 }) {
         this.measurementSection()
-        AppDivider()
         this.surveySection()
-        AppDivider()
         this.advancedHeading()
         ApNamesSection()
-        AppDivider()
         UsageCountsSection()
       }
+      // The web app centres the settings in a max-w-5xl (1024px) column.
+      .constraintSize({ maxWidth: 1024 })
       .width('100%')
       .alignItems(HorizontalAlign.Start)
 
@@ -94,91 +89,60 @@ export struct SettingsTab {
 
   @Builder
   measurementSection() {
-    Column({ space: 24 }) {
-      Column({ space: 4 }) {
-        Text('Measurement')
-          .fontSize(TEXT_BASE)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(palette().foreground)
-        Text(MEASUREMENT_DESCRIPTION)
+    FormSection({
+      title: 'Measurement',
+      description: MEASUREMENT_DESCRIPTION,
+      first: true,
+    }) {
+      if (this.speedSettingsFrom() !== '') {
+        Text(`Speed settings copied from ${this.speedSettingsFrom()}.`)
           .fontSize(TEXT_SM)
           .fontColor(palette().mutedForeground)
+          .width('100%')
       }
-      .width('100%')
-      .alignItems(HorizontalAlign.Start)
-
-      Column({ space: 20 }) {
-        if (this.speedSettingsFrom() !== '') {
-          Text(`Speed settings copied from ${this.speedSettingsFrom()}.`)
-            .fontSize(TEXT_SM)
-            .fontColor(palette().mutedForeground)
-            .width('100%')
-        }
-        SpeedSettings()
-      }
-      .width('100%')
-      .alignItems(HorizontalAlign.Start)
+      SpeedSettings()
     }
-    .width('100%')
-    .padding({ top: 0, bottom: 24 })
-    .alignItems(HorizontalAlign.Start)
   }
 
   /* ---------- This survey ---------- */
 
   @Builder
   surveySection() {
-    Column({ space: 24 }) {
-      Column({ space: 4 }) {
-        Text('This survey')
-          .fontSize(TEXT_BASE)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(palette().foreground)
-        Text(SURVEY_DESCRIPTION)
-          .fontSize(TEXT_SM)
+    FormSection({
+      title: 'This survey',
+      description: SURVEY_DESCRIPTION,
+    }) {
+      // row 1: the survey file
+      Column({ space: 6 }) {
+        FormRow({ label: 'Survey file'}) {
+          this.surveyFileField()
+        }
+        Text(SURVEY_FILE_HINT)
+          .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
 
-      Column({ space: 20 }) {
-        // row 1: the survey file
-        Column({ space: 6 }) {
-          FormRow({ label: 'Survey file'}) {
-            this.surveyFileField()
-          }
-          Text(SURVEY_FILE_HINT)
-            .fontSize(TEXT_XS)
-            .fontColor(palette().mutedForeground)
-        }
-        .width('100%')
-        .alignItems(HorizontalAlign.Start)
+      // row 2: settings from another survey
+      FormRow({
+        label: 'Settings from another survey',
+        help: COPY_HELP}) {
+        this.copySettingsField()
+      }
 
-        // row 2: settings from another survey
-        FormRow({
-          label: 'Settings from another survey',
-          help: COPY_HELP}) {
-          this.copySettingsField()
+      // row 3: delete
+      Column({ space: 6 }) {
+        FormRow({ label: 'Delete'}) {
+          this.deleteField()
         }
-
-        // row 3: delete
-        Column({ space: 6 }) {
-          FormRow({ label: 'Delete'}) {
-            this.deleteField()
-          }
-          Text(DELETE_HINT)
-            .fontSize(TEXT_XS)
-            .fontColor(palette().mutedForeground)
-        }
-        .width('100%')
-        .alignItems(HorizontalAlign.Start)
+        Text(DELETE_HINT)
+          .fontSize(TEXT_XS)
+          .fontColor(palette().mutedForeground)
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
     }
-    .width('100%')
-    .padding({ top: 24, bottom: 24 })
-    .alignItems(HorizontalAlign.Start)
   }
 
   /* ---------- the three "This survey" controls ---------- */
@@ -197,7 +161,7 @@ export struct SettingsTab {
         label: 'Download',
         variant: 'outline',
         small: true,
-        iconPath: DOWNLOAD_PATH,
+        iconPath: DOWNLOAD,
         onTap: () => {
           this.exportSurvey();
         },
@@ -214,7 +178,7 @@ export struct SettingsTab {
         label: 'Copy settings from…',
         variant: 'outline',
         small: true,
-        iconPath: COPY_PATH,
+        iconPath: COPY,
         onTap: () => {
           this.copyOpen = true;
         },
@@ -230,7 +194,7 @@ export struct SettingsTab {
         label: 'Delete this floor plan',
         variant: 'destructive',
         small: true,
-        iconSymbol: 'sys.symbol.trash',
+        iconPath: TRASH_2,
         onTap: () => {
           this.deleteOpen = true;
         },
@@ -248,7 +212,7 @@ export struct SettingsTab {
         .fontWeight(FontWeight.Medium)
         .fontColor(palette().mutedForeground)
         .textCase(TextCase.UpperCase)
-        .letterSpacing(1)
+        .letterSpacing(0.4)
         .width('100%')
         .padding({ top: 24, bottom: 12 })
       AppDivider()

@@ -10,12 +10,23 @@
  * (AppStatus.iperf3Version, null when it is not).
  */
 import { socket } from '@kit.NetworkKit';
+import { LengthMetrics } from '@kit.ArkUI';
 import { IperfCommands, SettingsPatch } from '../model/Types';
 import { DEFAULT_IPERF_PORT, defaultIperfCommands } from '../model/Defaults';
 import { formatArgs, iperfArgsProblem, splitArgs } from '../model/IperfCommands';
 import { parseServerAddress, ServerAddress, unreachableReason } from '../model/ServerAddress';
 import { AppStore } from '../store/AppStore';
-import { RADIUS_MD } from '../common/Theme';
+import { RADIUS_MD, withAlpha } from '../common/Theme';
+import {
+  CABLE,
+  CHECK,
+  CHEVRON_DOWN,
+  CIRCLE_HELP,
+  LOADER_CIRCLE,
+  PLUG_ZAP,
+  ROTATE_CCW,
+  X,
+} from '../common/Icons';
 import {
   AppButton,
   AppIcon,
@@ -30,9 +41,6 @@ import {
 
 const CONNECT_TIMEOUT_MS: number = 2000;
 const MONO_FONT: string = 'monospace';
-/** lucide's PlugZap, the "Test connection" button's icon. */
-const PLUG_ZAP_PATH: string =
-  'M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z M2 22l3-3 M7.5 13.5L10 11 M10.5 16.5L13 14 M18 3l-4 4h6l-4 4';
 
 const IPERF_HELP: string =
   'Extra iperf3 options for this test, separated by spaces, for example -P 4 for four parallel streams. The server, port and duration come from the settings above. See https://iperf.fr/iperf-doc.php for the options.';
@@ -185,7 +193,17 @@ export struct SpeedSettings {
         .fontSize(TEXT_SM)
         .fontWeight(FontWeight.Medium)
         .fontColor(palette().foreground)
-      Row({ space: 8 }) {
+      // The web app uses grid sm:grid-cols-2, whose items stretch to the
+      // height of the tallest one. Flex with ItemAlign.Stretch does that: the
+      // line takes the height of the taller card and both cards fill it. The
+      // cards must stay direct children with no height of their own - a
+      // layoutWeight or height('100%') inside makes them grow to the whole
+      // remaining page instead.
+      Flex({
+        direction: FlexDirection.Row,
+        alignItems: ItemAlign.Stretch,
+        space: { main: LengthMetrics.vp(8) },
+      }) {
         ModeOption({
           checked: !this.measureSpeed(),
           title: 'Signal only',
@@ -194,6 +212,9 @@ export struct SpeedSettings {
             this.setMeasureSpeed(false);
           },
         })
+          .flexGrow(1)
+          .flexBasis(0)
+
         ModeOption({
           checked: this.measureSpeed(),
           title: 'Signal and speed',
@@ -202,9 +223,10 @@ export struct SpeedSettings {
             this.setMeasureSpeed(true);
           },
         })
+          .flexGrow(1)
+          .flexBasis(0)
       }
       .width('100%')
-      .alignItems(VerticalAlign.Top)
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
@@ -233,6 +255,8 @@ export struct SpeedSettings {
 
   @Builder
   serverField() {
+    // The web app wraps the input and the button in a max-w-xl (576px)
+    // row, the input itself capped at max-w-sm (384px).
     Row({ space: 8 }) {
       Column() {
         TextInput({ text: this.serverDraft, placeholder: '192.168.1.10' })
@@ -257,13 +281,12 @@ export struct SpeedSettings {
             this.commitServer();
           })
       }
-      .layoutWeight(1)
+      .width(384)
       AppButton({
         label: 'Test connection',
         variant: 'outline',
         small: true,
-        iconPath: this.checking ? '' : PLUG_ZAP_PATH,
-        iconSymbol: this.checking ? 'sys.symbol.arrow_clockwise' : '',
+        iconPath: this.checking ? LOADER_CIRCLE : PLUG_ZAP,
         iconSize: 14,
         disabled: !this.addressParses() || this.checking,
         onTap: () => {
@@ -272,6 +295,7 @@ export struct SpeedSettings {
       })
     }
     .width('100%')
+    .constraintSize({ maxWidth: 576 })
   }
 
   /* ---------- the setup checklist ---------- */
@@ -296,6 +320,7 @@ export struct SpeedSettings {
       })
     }
     .width('100%')
+    .constraintSize({ maxWidth: 576 })
     .padding(12)
     .backgroundColor(palette().surface)
     .borderRadius(RADIUS_MD)
@@ -371,6 +396,8 @@ export struct SpeedSettings {
 
   @Builder
   advancedRow() {
+    // The web app caps the accordion at max-w-xl (576px); its trigger is
+    // py-1 with the chevron pushed to the far right.
     Column({ space: 12 }) {
       Row() {
         Text('Advanced: iperf3 options')
@@ -379,11 +406,12 @@ export struct SpeedSettings {
           .fontColor(palette().foreground)
           .layoutWeight(1)
         Row() {
-          AppIcon({ symbol: 'sys.symbol.chevron_down', iconSize: 16, color: palette().mutedForeground })
+          AppIcon({ path: CHEVRON_DOWN, iconSize: 16, color: palette().mutedForeground })
         }
         .rotate({ angle: this.advancedOpen ? 180 : 0 })
       }
       .width('100%')
+      .padding({ top: 4, bottom: 4 })
       .onClick(() => {
         this.advancedOpen = !this.advancedOpen;
       })
@@ -440,7 +468,7 @@ export struct SpeedSettings {
             label: 'Reset options to defaults',
             variant: 'ghost',
             small: true,
-            iconSymbol: 'sys.symbol.arrow_clockwise',
+            iconPath: ROTATE_CCW,
             iconSize: 14,
             onTap: () => {
               this.resetOptions();
@@ -452,6 +480,7 @@ export struct SpeedSettings {
       }
     }
     .width('100%')
+    .constraintSize({ maxWidth: 576 })
     .alignItems(HorizontalAlign.Start)
   }
 
@@ -680,9 +709,10 @@ struct ModeOption {
     }
     .width('100%')
     .padding(12)
-    .layoutWeight(1)
     .alignItems(VerticalAlign.Top)
-    .backgroundColor(this.checked ? palette().brandSoft : palette().surface)
+    // The web app tints the checked card with bg-brand-soft/60, a 60%
+    // wash over the surface rather than a solid fill.
+    .backgroundColor(this.checked ? withAlpha(palette().brandSoft, 0.6) : palette().surface)
     .borderRadius(RADIUS_MD)
     .borderWidth(1)
     .borderColor(this.checked ? palette().brand : palette().border)
@@ -703,13 +733,13 @@ struct ChecklistItem {
     Row({ space: 10 }) {
       Column() {
         if (this.state === 'ok') {
-          AppIcon({ symbol: 'sys.symbol.checkmark', iconSize: 16, color: palette().success })
+          AppIcon({ path: CHECK, iconSize: 16, color: palette().success })
         } else if (this.state === 'bad') {
-          AppIcon({ symbol: 'sys.symbol.xmark', iconSize: 16, color: palette().destructive })
+          AppIcon({ path: X, iconSize: 16, color: palette().destructive })
         } else if (this.state === 'advice') {
-          AppIcon({ symbol: 'sys.symbol.wifi_router', iconSize: 16, color: palette().mutedForeground })
+          AppIcon({ path: CABLE, iconSize: 16, color: palette().mutedForeground })
         } else {
-          AppIcon({ symbol: 'sys.symbol.info_circle', iconSize: 16, color: palette().mutedForeground })
+          AppIcon({ path: CIRCLE_HELP, iconSize: 16, color: palette().mutedForeground })
         }
       }
       .width(16)

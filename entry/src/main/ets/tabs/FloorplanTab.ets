@@ -24,6 +24,19 @@ import {
 } from '../components/Ui';
 import { getColorAt, Rgba, rgbaToString } from '../heatmap/Gradient';
 import {
+  CHART_AREA,
+  CIRCLE_ALERT,
+  FLASK_CONICAL,
+  FOOTPRINTS,
+  MAXIMIZE,
+  MOUSE_POINTER_CLICK,
+  ROUTER,
+  TRASH_2,
+  X,
+  ZOOM_IN,
+  ZOOM_OUT,
+} from '../common/Icons';
+import {
   accessPointName as apDisplayName,
   cleanAccessPointNote,
   cleanPointLabel,
@@ -613,7 +626,7 @@ export struct FloorplanTab {
                 label: 'Add sample points',
                 variant: 'outline',
                 small: true,
-                iconPath: 'M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2 M8.5 2h7 M7 16h10',
+                iconPath: FLASK_CONICAL,
                 disabled: !this.imageReady || Measurement.running,
                 onTap: () => {
                   this.addSamplePoints();
@@ -624,7 +637,7 @@ export struct FloorplanTab {
               label: this.placing ? 'Cancel' : 'Add access point',
               variant: this.placing ? 'default' : 'outline',
               small: true,
-              iconSymbol: 'sys.symbol.wifi_router',
+              iconPath: ROUTER,
               disabled: !this.imageReady,
               onTap: () => {
                 this.closeSelection();
@@ -638,7 +651,7 @@ export struct FloorplanTab {
 
         if (this.rev >= 0 && this.imageError !== '') {
           Row({ space: 8 }) {
-            AppIcon({ symbol: 'sys.symbol.exclamationmark_circle', iconSize: 16, color: palette().destructive })
+            AppIcon({ path: CIRCLE_ALERT, iconSize: 16, color: palette().destructive })
             Text(this.imageError)
               .fontSize(TEXT_SM)
               .fontColor(palette().destructive)
@@ -759,7 +772,7 @@ export struct FloorplanTab {
               // zoom controls
               Row({ space: 2 }) {
                 IconButton({
-                  path: 'M5 12h14',
+                  path: ZOOM_OUT,
                   buttonSize: 28,
                   iconSize: 14,
                   bg: palette().popover,
@@ -775,7 +788,7 @@ export struct FloorplanTab {
                   .width(44)
                   .textAlign(TextAlign.Center)
                 IconButton({
-                  path: 'M12 5v14 M5 12h14',
+                  path: ZOOM_IN,
                   buttonSize: 28,
                   iconSize: 14,
                   bg: palette().popover,
@@ -786,7 +799,7 @@ export struct FloorplanTab {
                   },
                 })
                 IconButton({
-                  path: 'M8 3H5a2 2 0 0 0-2 2v3 M16 3h3a2 2 0 0 1 2 2v3 M8 21H5a2 2 0 0 1-2-2v-3 M16 21h3a2 2 0 0 0 2-2v-3',
+                  path: MAXIMIZE,
                   buttonSize: 28,
                   iconSize: 14,
                   bg: palette().popover,
@@ -854,7 +867,7 @@ export struct FloorplanTab {
   @Builder
   private hintPill(text: string) {
     Row({ space: 8 }) {
-      AppIcon({ symbol: 'sys.symbol.wifi_router', iconSize: 16, color: palette().brand })
+      AppIcon({ path: ROUTER, iconSize: 16, color: palette().brand })
       Text(text)
         .fontSize(TEXT_SM)
         .fontColor(palette().foreground)
@@ -873,16 +886,18 @@ export struct FloorplanTab {
   @Builder
   private nextStepHint() {
     Row({ space: 4 }) {
-      AppIcon({ symbol: 'sys.symbol.hand_point', iconSize: 16, color: palette().brand })
       if (this.pointCount() === 0) {
+        AppIcon({ path: MOUSE_POINTER_CLICK, iconSize: 16, color: palette().brand })
         Text('Click where you are standing to take the first measurement')
           .fontSize(TEXT_SM)
           .fontColor(palette().foreground)
       } else if (this.pointCount() < 3) {
+        AppIcon({ path: FOOTPRINTS, iconSize: 16, color: palette().brand })
         Text('Now walk to another room and click where you are')
           .fontSize(TEXT_SM)
           .fontColor(palette().foreground)
       } else {
+        AppIcon({ path: CHART_AREA, iconSize: 16, color: palette().brand })
         Text(`${this.pointCount()} spots so far. A dozen or so, spread over the plan, make a good map.`)
           .fontSize(TEXT_SM)
           .fontColor(palette().foreground)
@@ -963,7 +978,7 @@ export struct FloorplanTab {
             })
         }
         IconButton({
-          symbol: 'sys.symbol.xmark',
+          path: X,
           buttonSize: 24,
           iconSize: 14,
           color: palette().mutedForeground,
@@ -1019,7 +1034,7 @@ export struct FloorplanTab {
           label: 'Delete',
           variant: 'ghost',
           small: true,
-          iconSymbol: 'sys.symbol.trash',
+          iconPath: TRASH_2,
           onTap: () => {
             this.confirmDeletePoint = true;
           },
@@ -1043,14 +1058,14 @@ export struct FloorplanTab {
   private apDetails(ap: AccessPoint) {
     Column() {
       Row({ space: 8 }) {
-        AppIcon({ symbol: 'sys.symbol.wifi_router', iconSize: 16, color: palette().foreground })
+        AppIcon({ path: ROUTER, iconSize: 16, color: palette().foreground })
         Text('Access point')
           .fontSize(TEXT_SM)
           .fontWeight(FontWeight.Medium)
           .fontColor(palette().foreground)
           .layoutWeight(1)
         IconButton({
-          symbol: 'sys.symbol.xmark',
+          path: X,
           buttonSize: 24,
           iconSize: 14,
           color: palette().mutedForeground,
@@ -1117,7 +1132,7 @@ export struct FloorplanTab {
           label: 'Delete',
           variant: 'ghost',
           small: true,
-          iconSymbol: 'sys.symbol.trash',
+          iconPath: TRASH_2,
           onTap: () => {
             this.confirmDeleteAp = true;
           },

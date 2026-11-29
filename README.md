@@ -130,6 +130,11 @@ The upstream project is recorded in [UPSTREAM.md](UPSTREAM.md), and
 `scripts/sync-upstream.ps1` fetches it and shows what changed since the ported
 commit. The reference source of that commit is kept in `reference/upstream`.
 
+[docs/port-feasibility.md](docs/port-feasibility.md) records how far the port
+is from upstream (currently 0.10.0 against upstream 1.0.0), what the remaining
+work is, and the accepted UI deviations (D1–D9) — the list to check a UI change
+against.
+
 ## Licence
 
 MIT, as the original. See [LICENSE](LICENSE) and

@@ -13,25 +13,12 @@ import { openUrl } from '../common/Files';
 import { AppStore } from '../store/AppStore';
 import { RADIUS, RADIUS_SM, withAlpha } from '../common/Theme';
 import { AppIcon, TEXT_SM, palette } from './Ui';
+import { BOOK_OPEN, BUG, SPARKLES } from '../common/Icons';
 
 const SITE: string = 'https://wifi-heatmapper.danielalder.cz';
 /** `diagnostics.ts:14`. */
 const RELEASES_URL: string = 'https://github.com/hnykda/wifi-heatmapper/releases';
 
-/* lucide icons, 24x24 viewBox, drawn as paths (no system symbol for them) */
-const BUG_PATH: string =
-  'M8 2l1.88 1.88M14.12 3.88L16 2M9 7.13v-1a3.003 3.003 0 1 1 6 0v1' +
-  'M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6' +
-  'M12 20v-9M6.53 9C4.6 8.8 3 7.1 3 5M6 13H2M3 21c0-2.1 1.7-3.9 3.8-4' +
-  'M20.97 5c0 2.1-1.6 3.8-3.5 4M22 13h-4M17.2 17c2.1.1 3.8 1.9 3.8 4';
-const BOOK_OPEN_PATH: string =
-  'M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5' +
-  'a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z';
-const SPARKLES_PATH: string =
-  'M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936' +
-  'A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937' +
-  'l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135' +
-  'a.5.5 0 0 1-.963 0zM20 3v4M22 5h-4M4 17v2M5 18H3';
 
 /**
  * `docsUrl(tab)` (`diagnostics.ts:296-306`): the guide page for the tab that
@@ -115,7 +102,7 @@ export struct HelpMenu {
         Column({ space: 2 }) {
           HelpMenuItem({
             label: 'Report a problem',
-            iconPath: BUG_PATH,
+            iconPath: BUG,
             brand: true,
             onSelect: () => {
               this.onClose();
@@ -124,7 +111,7 @@ export struct HelpMenu {
           })
           HelpMenuItem({
             label: 'Docs',
-            iconPath: BOOK_OPEN_PATH,
+            iconPath: BOOK_OPEN,
             onSelect: () => {
               this.onClose();
               openUrl(getContext(this) as common.UIAbilityContext, docsUrl(AppStore.tab));
@@ -132,7 +119,7 @@ export struct HelpMenu {
           })
           HelpMenuItem({
             label: "What's new",
-            iconPath: SPARKLES_PATH,
+            iconPath: SPARKLES,
             onSelect: () => {
               this.onClose();
               openUrl(getContext(this) as common.UIAbilityContext, RELEASES_URL);

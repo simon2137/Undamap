@@ -21,6 +21,16 @@ import {
 } from '../common/Theme';
 import { POINT_LABEL_MAX } from '../model/Defaults';
 import {
+  CHECK,
+  CHEVRON_DOWN,
+  CHEVRON_UP,
+  CHEVRONS_UP_DOWN,
+  COLUMNS_3,
+  DOWNLOAD,
+  PENCIL,
+  TRASH_2,
+} from '../common/Icons';
+import {
   apHues,
   apKeyFor,
   apNameFor,
@@ -61,13 +71,6 @@ const logger = getLogger('points-tab');
 /** Rows per page: fixed, there is no page-size selector (ui.md §3.8). */
 const PAGE_SIZE: number = 25;
 
-/* lucide icons the web table uses, drawn on a 24x24 grid */
-const DOWNLOAD_PATH: string = 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5 M12 15V3';
-const COLUMNS_PATH: string = 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M9 3v18 M15 3v18';
-const PENCIL_PATH: string = 'M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z M15 5l4 4';
-const CHEVRON_UP_PATH: string = 'm6 15 6-6 6 6';
-const CHEVRON_DOWN_PATH: string = 'm6 9 6 6 6-6';
-const CHEVRONS_UP_DOWN_PATH: string = 'm7 15 5 5 5-5 M7 9l5-5 5 5';
 
 /** Left or right, the only two alignments the columns use. */
 type PointsAlign = 'left' | 'right';
@@ -971,7 +974,7 @@ export struct PointsTab {
           label: 'Export CSV',
           variant: 'outline',
           small: true,
-          iconPath: DOWNLOAD_PATH,
+          iconPath: DOWNLOAD,
           iconSize: 14,
           disabled: this.points().length === 0,
           onTap: () => {
@@ -982,7 +985,7 @@ export struct PointsTab {
           label: 'Export JSON',
           variant: 'outline',
           small: true,
-          iconPath: DOWNLOAD_PATH,
+          iconPath: DOWNLOAD,
           iconSize: 14,
           disabled: AppStore.surveyName === '',
           onTap: () => {
@@ -1033,7 +1036,7 @@ export struct PointsTab {
   @Builder
   columnsButton() {
     Row({ space: 6 }) {
-      AppIcon({ path: COLUMNS_PATH, iconSize: 14, color: palette().foreground })
+      AppIcon({ path: COLUMNS_3, iconSize: 14, color: palette().foreground })
       Text('Columns')
         .fontSize(TEXT_XS)
         .fontWeight(FontWeight.Medium)
@@ -1110,7 +1113,7 @@ export struct PointsTab {
         },
       })
       Row({ space: 6 }) {
-        AppIcon({ symbol: 'sys.symbol.trash', iconSize: 14, color: palette().destructive })
+        AppIcon({ path: TRASH_2, iconSize: 14, color: palette().destructive })
         Text('Delete')
           .fontSize(TEXT_XS)
           .fontWeight(FontWeight.Medium)
@@ -1213,11 +1216,11 @@ export struct PointsTab {
   @Builder
   sortIcon(column: PointsColumn) {
     if (this.sortKey !== column.id) {
-      AppIcon({ path: CHEVRONS_UP_DOWN_PATH, iconSize: 14, color: withAlpha(palette().mutedForeground, 0.4) })
+      AppIcon({ path: CHEVRONS_UP_DOWN, iconSize: 14, color: withAlpha(palette().mutedForeground, 0.4) })
     } else if (this.sortAsc) {
-      AppIcon({ path: CHEVRON_UP_PATH, iconSize: 14, color: palette().mutedForeground })
+      AppIcon({ path: CHEVRON_UP, iconSize: 14, color: palette().mutedForeground })
     } else {
-      AppIcon({ path: CHEVRON_DOWN_PATH, iconSize: 14, color: palette().mutedForeground })
+      AppIcon({ path: CHEVRON_DOWN, iconSize: 14, color: palette().mutedForeground })
     }
   }
 
@@ -1226,9 +1229,7 @@ export struct PointsTab {
     Row() {
       Row() {
         if (this.allPageSelected()) {
-          SymbolGlyph($r('sys.symbol.checkmark'))
-            .fontSize(12)
-            .fontColor([palette().brandForeground])
+          AppIcon({ path: CHECK, iconSize: 12, color: palette().brandForeground })
         } else if (this.somePageSelected()) {
           Row()
             .width(8)
@@ -1380,7 +1381,7 @@ export struct PointsTab {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
-        AppIcon({ path: PENCIL_PATH, iconSize: 12, color: palette().mutedForeground })
+        AppIcon({ path: PENCIL, iconSize: 12, color: palette().mutedForeground })
       }
       .width('100%')
       .height(28)

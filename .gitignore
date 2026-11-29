@@ -23,3 +23,9 @@ node_modules/
 # Temporary files
 *.tmp
 *.log
+
+# Local scratch: screenshots and layout dumps used while matching the UI
+/.cache/
+
+# JiuwenSwarm runtime file operation logs
+.agent_history/

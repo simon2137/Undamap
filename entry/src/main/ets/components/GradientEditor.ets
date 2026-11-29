@@ -15,6 +15,7 @@
 import { defaultGradient } from '../model/Defaults';
 import { percentageToRssi } from '../model/Format';
 import { RADIUS_MD, RADIUS_SM } from '../common/Theme';
+import { PLUS, ROTATE_CCW, X } from '../common/Icons';
 import { AppButton, IconButton, palette, TEXT_XS, hexToRgba } from '../components/Ui';
 
 /** How finely the preview strip is sampled. */
@@ -243,7 +244,7 @@ export struct GradientEditor {
           label: 'Add stop',
           variant: 'outline',
           small: true,
-          iconSymbol: 'sys.symbol.plus',
+          iconPath: PLUS,
           iconSize: 14,
           onTap: () => {
             this.addStop();
@@ -253,7 +254,7 @@ export struct GradientEditor {
           label: 'Reset to default',
           variant: 'ghost',
           small: true,
-          iconSymbol: 'sys.symbol.arrow_clockwise',
+          iconPath: ROTATE_CCW,
           iconSize: 14,
           onTap: () => {
             this.resetToDefault();
@@ -451,7 +452,7 @@ struct GradientStopRow {
           })
 
         IconButton({
-          symbol: 'sys.symbol.xmark',
+          path: X,
           buttonSize: 32,
           iconSize: 16,
           color: palette().mutedForeground,

@@ -20,6 +20,7 @@ import { AppStore } from '../store/AppStore';
 import { AppStatus, MeasurementJobStatus, SurveyDocument, SurveyPoint } from '../model/Types';
 import { hasSpeedData } from '../model/ServerAddress';
 import { AppButton, AppSwitch, ModalFrame, TEXT_SM, TEXT_XS, palette } from './Ui';
+import { CHECK, COPY, EXTERNAL_LINK } from '../common/Icons';
 
 const logger = getLogger('report');
 
@@ -29,9 +30,6 @@ const ISSUE_TEMPLATE: string = 'bug_report.yml';
 const ISSUE_URL_MAX_LENGTH: number = 7500;
 const PASTE_HINT: string = 'Paste the copied diagnostics here.';
 const PROBLEM_MAX_LENGTH: number = 2000;
-const COPY_PATH: string =
-  'M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z' +
-  'M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2';
 
 /** What the dialog shows: diagnostics.ts' DiagnosticsReport. */
 interface DiagnosticsReport {
@@ -490,8 +488,7 @@ export struct ReportProblemDialog {
           label: this.copiedOk ? 'Copied' : 'Copy diagnostics',
           variant: 'outline',
           small: true,
-          iconSymbol: this.copiedOk ? 'sys.symbol.checkmark' : '',
-          iconPath: this.copiedOk ? '' : COPY_PATH,
+          iconPath: this.copiedOk ? CHECK : COPY,
           disabled: this.report === null,
           onTap: () => {
             this.copyDiagnostics();
@@ -501,7 +498,7 @@ export struct ReportProblemDialog {
           label: 'Open GitHub issue',
           variant: 'default',
           small: true,
-          iconSymbol: 'sys.symbol.arrow_up_right_and_square',
+          iconPath: EXTERNAL_LINK,
           disabled: this.report === null,
           onTap: () => {
             this.openIssue();

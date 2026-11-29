@@ -23,6 +23,7 @@ import { HeatmapRender, HeatmapSpec, MapRender } from '../heatmap/HeatmapRender'
 import {
   AppButton,
   AppCheckbox,
+  AppIcon,
   AppSwitch,
   CheckboxRow,
   FormRow,
@@ -40,9 +41,7 @@ import {
 import { GradientEditor } from '../components/GradientEditor';
 import { saveBinaryFile } from '../common/Files';
 import { formatZoom } from '../model/Format';
-
-const DOWNLOAD_PATH: string =
-  'M12 15V3 M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5';
+import { CHEVRON_DOWN, DOWNLOAD, FLASK_CONICAL, MAXIMIZE_2, X } from '../common/Icons';
 
 const METRIC_ORDER: string[] = [
   'signalStrength', 'snr', 'tcpDownload', 'tcpUpload', 'udpDownload', 'udpUpload',
@@ -347,7 +346,7 @@ struct HeatmapTileView {
       if (this.showControls) {
         Row({ space: 4 }) {
           IconButton({
-            path: 'M8 3H5a2 2 0 0 0-2 2v3 M16 3h3a2 2 0 0 1 2 2v3 M8 21H5a2 2 0 0 1-2-2v-3 M16 21h3a2 2 0 0 0 2-2v-3',
+            path: MAXIMIZE_2,
             buttonSize: 28,
             iconSize: 14,
             bg: palette().popover,
@@ -357,7 +356,7 @@ struct HeatmapTileView {
             },
           })
           IconButton({
-            path: DOWNLOAD_PATH,
+            path: DOWNLOAD,
             buttonSize: 28,
             iconSize: 14,
             bg: palette().popover,
@@ -716,7 +715,7 @@ export struct HeatmapsTab {
                 label: 'Colours and opacity',
                 variant: 'outline',
                 small: true,
-                iconSymbol: 'sys.symbol.wand_and_stars',
+                iconPath: FLASK_CONICAL,
                 onTap: () => {
                   this.showLook = true;
                 },
@@ -967,10 +966,10 @@ export struct HeatmapsTab {
           .fontWeight(FontWeight.Medium)
           .fontColor(palette().foreground)
         Blank()
-        SymbolGlyph($r('sys.symbol.chevron_down'))
-          .fontSize(16)
-          .fontColor([palette().mutedForeground])
-          .rotate({ angle: this.scalesOpen ? 180 : 0 })
+        Row() {
+          AppIcon({ path: CHEVRON_DOWN, iconSize: 16, color: palette().mutedForeground })
+        }
+        .rotate({ angle: this.scalesOpen ? 180 : 0 })
       }
       .width('100%')
       .onClick(() => {
@@ -1244,7 +1243,7 @@ export struct HeatmapsTab {
           .fontColor(palette().foreground)
           .layoutWeight(1)
         IconButton({
-          symbol: 'sys.symbol.xmark',
+          path: X,
           buttonSize: 32,
           iconSize: 16,
           color: palette().mutedForeground,

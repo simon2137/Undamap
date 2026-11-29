@@ -9,6 +9,28 @@
  * colour.
  */
 import { Palette, paletteFor, RADIUS, RADIUS_MD, RADIUS_SM, withAlpha } from '../common/Theme';
+import { CHECK, GITHUB, INFO_CIRCLE, X } from '../common/Icons';
+import { display } from '@kit.ArkUI';
+
+/**
+ * vp -> px ratio for the current screen.
+ *
+ * ArkUI's Path draws its commands at 1 unit = 1 px and ignores the Shape
+ * viewPort, so a lucide path written on a 24-unit grid comes out 24 px wide
+ * whatever box it sits in. The icons are therefore drawn on that 24 px grid
+ * and scaled by `ratio * iconSize / 24` to reach the requested vp size.
+ *
+ * The ratio comes from the display, not vp2px(): inside a component build()
+ * vp2px() already returns the converted pixel value, so dividing it by 24
+ * again cancelled the scale out and the icons stayed at 24 px.
+ */
+export function vpRatio(): number {
+  try {
+    return display.getDefaultDisplaySync().densityPixels;
+  } catch (e) {
+    return 1;
+  }
+}
 
 /** The palette of the current theme. */
 export function palette(): Palette {
@@ -41,6 +63,9 @@ export struct AppIcon {
         .fontSize(this.iconSize)
         .fontColor([this.color])
     } else {
+      // ArkUI draws Path commands at 1 unit = 1 px and ignores the Shape
+      // viewPort, so a 24-unit lucide path renders 24 px whatever box it is
+      // in. Draw on the 24 px grid and scale to the requested vp size.
       Shape() {
         Path()
           .commands(this.path)
@@ -48,17 +73,15 @@ export struct AppIcon {
           .strokeWidth(this.strokeWidth)
           .strokeLineCap(LineCapStyle.Round)
           .strokeLineJoin(LineJoinStyle.Round)
-          .fill('#00000000')
+          .fill(Color.Transparent)
       }
-      .viewPort({ x: 0, y: 0, width: 24, height: 24 })
       .width(this.iconSize)
       .height(this.iconSize)
+      .scale({ x: vpRatio() * this.iconSize / 24, y: vpRatio() * this.iconSize / 24 })
     }
   }
 }
 
-const GITHUB_PATH: string =
-  'M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4 M9 18c-4.51 2-5-2-7-2';
 
 /** The GitHub mark of the header (lucide 0.513's Github, filled outline). */
 @Component
@@ -69,16 +92,16 @@ export struct GithubIcon {
   build() {
     Shape() {
       Path()
-        .commands(GITHUB_PATH)
+        .commands(GITHUB)
         .stroke(this.color)
         .strokeWidth(2)
         .strokeLineCap(LineCapStyle.Round)
         .strokeLineJoin(LineJoinStyle.Round)
-        .fill('#00000000')
+        .fill(Color.Transparent)
     }
-    .viewPort({ x: 0, y: 0, width: 24, height: 24 })
     .width(this.iconSize)
     .height(this.iconSize)
+    .scale({ x: vpRatio() * this.iconSize / 24, y: vpRatio() * this.iconSize / 24 })
   }
 }
 
@@ -90,28 +113,33 @@ export struct BrandMark {
   @Prop dotColor: string = '#6D54CF';
 
   build() {
+    // Everything is a Path inside one Shape, on the same 24-unit grid as the
+    // upstream SVG. A Circle placed with position() is laid out in vp and does
+    // not share that grid, which made the dot drift away from the arcs, so the
+    // dot is a path too. The arcs must be fill-free: a '#00000000' string or
+    // fillOpacity(0) still lets ArkUI fill the path, so use Color.Transparent.
     Shape() {
       Path()
         .commands('M4.5 12.5a9 9 0 0 1 15 0')
         .stroke(this.color)
         .strokeWidth(1.8)
         .strokeLineCap(LineCapStyle.Round)
-        .fill('#00000000')
+        .fill(Color.Transparent)
       Path()
         .commands('M8 16a4.5 4.5 0 0 1 8 0')
         .stroke(this.color)
         .strokeWidth(1.8)
         .strokeLineCap(LineCapStyle.Round)
-        .fill('#00000000')
-      Circle()
-        .width(4)
-        .height(4)
+        .fill(Color.Transparent)
+      // <circle cx="12" cy="19.5" r="2"> as a path, so it scales with the rest
+      Path()
+        .commands('M12 17.5a2 2 0 1 0 0 4a2 2 0 1 0 0-4')
         .fill(this.dotColor)
-        .position({ x: 8, y: 15.6 })
+        .fillOpacity(1)
     }
-    .viewPort({ x: 0, y: 0, width: 24, height: 24 })
     .width(this.iconSize)
     .height(this.iconSize)
+    .scale({ x: vpRatio() * this.iconSize / 24, y: vpRatio() * this.iconSize / 24 })
   }
 }
 
@@ -279,9 +307,7 @@ export struct AppCheckbox {
   build() {
     Stack() {
       if (this.checked) {
-        SymbolGlyph($r('sys.symbol.checkmark'))
-          .fontSize(12)
-          .fontColor([palette().brandForeground])
+        AppIcon({ path: CHECK, iconSize: 12, color: palette().brandForeground })
       }
     }
     .width(16)
@@ -398,7 +424,7 @@ export struct SwitchRow {
           .fontColor(palette().foreground)
           .layoutWeight(1)
         if (this.help !== '') {
-          AppIcon({ symbol: 'sys.symbol.info_circle', iconSize: 14, color: palette().mutedForeground })
+          AppIcon({ path: INFO_CIRCLE, iconSize: 14, color: palette().mutedForeground })
             .bindPopup(this.showHelp, {
               builder: () => {
                 Text(this.help)
@@ -495,7 +521,7 @@ export struct ModalFrame {
             .alignItems(HorizontalAlign.Start)
             .layoutWeight(1)
             IconButton({
-              symbol: 'sys.symbol.xmark',
+              path: X,
               buttonSize: 32,
               iconSize: 16,
               color: palette().mutedForeground,
@@ -532,7 +558,7 @@ export struct HelpDot {
 
   build() {
     Stack() {
-      AppIcon({ symbol: 'sys.symbol.info_circle', iconSize: 14, color: palette().mutedForeground })
+      AppIcon({ path: INFO_CIRCLE, iconSize: 14, color: palette().mutedForeground })
     }
     .width(20)
     .height(20)
@@ -556,6 +582,51 @@ export struct HelpDot {
       },
       popupColor: palette().popover,
     })
+  }
+}
+
+/**
+ * A group of related settings: heading and description in a fixed left
+ * column, the rows in the right one. Sections are separated by rules
+ * rather than boxed in cards. The web app lays this out as
+ * md:grid-cols-[minmax(0,17rem)_minmax(0,1fr)] with gap-10, py-8 and a
+ * bottom border.
+ */
+@Component
+export struct FormSection {
+  @Prop title: string = '';
+  @Prop description: string = '';
+  @Prop first: boolean = false;
+  @Prop last: boolean = false;
+  @BuilderParam content: () => void;
+
+  build() {
+    Row({ space: 40 }) {
+      Column({ space: 4 }) {
+        Text(this.title)
+          .fontSize(TEXT_LG)
+          .fontWeight(600)
+          .fontColor(palette().foreground)
+        if (this.description !== '') {
+          Text(this.description)
+            .fontSize(TEXT_SM)
+            .fontColor(palette().mutedForeground)
+            .constraintSize({ maxWidth: 288 })
+        }
+      }
+      .width(272)
+      .alignItems(HorizontalAlign.Start)
+
+      Column({ space: 20 }) {
+        this.content()
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Top)
+    .padding({ top: this.first ? 0 : 32, bottom: 32 })
+    .border({ width: { bottom: this.last ? 0 : 1 }, color: palette().border })
   }
 }
 
@@ -615,7 +686,7 @@ export struct NumberField {
 
   build() {
     TextInput({ text: this.draft, placeholder: this.placeholder })
-      .height(32)
+      .height(36)
       .width('100%')
       .fontSize(TEXT_SM)
       .fontColor(palette().foreground)
@@ -623,7 +694,7 @@ export struct NumberField {
       .borderRadius(RADIUS_MD)
       .borderWidth(1)
       .borderColor(palette().input)
-      .padding({ left: 8, right: 8 })
+      .padding({ left: 12, right: 12 })
       .type(InputType.NUMBER_DECIMAL)
       .onChange((text: string) => {
         this.draft = text;

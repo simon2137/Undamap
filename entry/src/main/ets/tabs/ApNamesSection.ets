@@ -12,11 +12,12 @@ import { ApMapping, SettingsPatch } from '../model/Types';
 import { formatApPattern, isValidApPattern, normalizeMacAddress } from '../model/Format';
 import { AppStore } from '../store/AppStore';
 import { RADIUS_MD } from '../common/Theme';
+import { PLUS, TRASH_2 } from '../common/Icons';
 import {
   AppButton,
   IconButton,
   palette,
-  TEXT_BASE,
+  FormSection,
   TEXT_SM,
   TEXT_XS,
 } from '../components/Ui';
@@ -45,19 +46,10 @@ export struct ApNamesSection {
   }
 
   build() {
-    Column({ space: 24 }) {
-      Column({ space: 4 }) {
-        Text('Access point names')
-          .fontSize(TEXT_BASE)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(palette().foreground)
-        Text(DESCRIPTION)
-          .fontSize(TEXT_SM)
-          .fontColor(palette().mutedForeground)
-      }
-      .width('100%')
-      .alignItems(HorizontalAlign.Start)
-
+    FormSection({
+      title: 'Access point names',
+      description: DESCRIPTION,
+    }) {
       Column({ space: 8 }) {
         if (this.rev >= 0 && this.names.length === 0) {
           Text('No access points named yet.')
@@ -103,7 +95,7 @@ export struct ApNamesSection {
                   this.commitBlurred(index);
                 })
               IconButton({
-                symbol: 'sys.symbol.trash',
+                path: TRASH_2,
                 buttonSize: 36,
                 iconSize: 16,
                 color: palette().mutedForeground,
@@ -133,7 +125,7 @@ export struct ApNamesSection {
           label: 'Add access point',
           variant: 'outline',
           small: true,
-          iconSymbol: 'sys.symbol.plus',
+          iconPath: PLUS,
           iconSize: 14,
           onTap: () => {
             this.add();
@@ -144,9 +136,6 @@ export struct ApNamesSection {
       .width('100%')
       .alignItems(HorizontalAlign.Start)
     }
-    .width('100%')
-    .padding({ top: 24, bottom: 24 })
-    .alignItems(HorizontalAlign.Start)
   }
 
   /* ---------- reading the survey ---------- */

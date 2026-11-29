@@ -28,6 +28,17 @@ import { ReportProblemDialog } from './ReportProblemDialog';
 import { pickImages } from '../common/Files';
 import { getLogger } from '../common/Log';
 import { formatDateTime } from '../model/Format';
+import {
+  CHECK,
+  CHEVRON_DOWN,
+  CIRCLE_HELP,
+  FLASK_CONICAL,
+  IMAGE_PLUS,
+  MOON,
+  SUN,
+  TRIANGLE_ALERT,
+  UPLOAD,
+} from '../common/Icons';
 
 const logger = getLogger('shell');
 
@@ -37,11 +48,6 @@ const GITHUB_URL: string = 'https://github.com/hnykda/wifi-heatmapper';
 /** the web app shows the plan filter once there are more plans than this */
 const PLAN_FILTER_THRESHOLD: number = 6;
 
-/** lucide's Moon (light theme shows it: "switch to dark"). */
-const MOON_PATH: string = 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z';
-/** lucide's Sun (dark theme shows it: "switch to light"). */
-const SUN_PATH: string =
-  'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z M12 2v2 M12 20v2 M4.93 4.93l1.41 1.41 M17.66 17.66l1.41 1.41 M2 12h2 M20 12h2 M6.34 17.66l-1.41 1.41 M19.07 4.93l-1.41 1.41';
 
 interface PickerItem {
   name: string;
@@ -244,6 +250,9 @@ export struct AppShell {
         .id('rev-' + this.rev + '-' + this.tab)
       Column() {
         // ---------- header ----------
+        // Mirrors the web app's header: brand and tab list sit next to each
+        // other in normal flow (gap-x-6), and only the icon group is pushed to
+        // the right (ml-auto). The row is h-14 (56px) with px-6 (24px).
         Row() {
           Row({ space: 8 }) {
             BrandMark({
@@ -253,14 +262,13 @@ export struct AppShell {
             })
             Text('Wi-Fi Heatmapper')
               .fontSize(15)
-              .fontWeight(FontWeight.Bold)
+              .fontWeight(600)
+              .letterSpacing(-0.3)
               .fontColor(palette().foreground)
           }
           .onClick(() => {
             AppStore.setTab(0);
           })
-
-          Blank()
 
           Row({ space: 4 }) {
             this.tabItem('Floor plan', 0)
@@ -268,13 +276,14 @@ export struct AppShell {
             this.tabItem('Survey points', 2)
             this.tabItem('Settings', 3)
           }
+          .margin({ left: 24 })
 
           Blank()
 
           Row({ space: 4 }) {
             if (AppStore.status.mockMode) {
               Row({ space: 6 }) {
-                AppIcon({ symbol: 'sys.symbol.wand_and_stars', iconSize: 14, color: palette().warning })
+                AppIcon({ path: FLASK_CONICAL, iconSize: 14, color: palette().warning })
                 Text('Mock data')
                   .fontSize(TEXT_XS)
                   .fontWeight(FontWeight.Medium)
@@ -285,10 +294,13 @@ export struct AppShell {
               .borderWidth(1)
               .borderColor(withAlpha(palette().warning, 0.4))
               .backgroundColor(withAlpha(palette().warning, 0.1))
+              .margin({ right: 8 })
             }
+            // The web app renders all three as h-10 w-10 (40px) ghost buttons
+            // with a 16px glyph, so they share one rhythm.
             IconButton({
-              path: this.dark ? SUN_PATH : MOON_PATH,
-              buttonSize: 36,
+              path: this.dark ? SUN : MOON,
+              buttonSize: 40,
               iconSize: 16,
               color: palette().mutedForeground,
               onTap: () => {
@@ -296,8 +308,8 @@ export struct AppShell {
               },
             })
             IconButton({
-              symbol: 'sys.symbol.info_circle',
-              buttonSize: 36,
+              path: CIRCLE_HELP,
+              buttonSize: 40,
               iconSize: 16,
               color: palette().mutedForeground,
               onTap: () => {
@@ -444,25 +456,34 @@ export struct AppShell {
 
   @Builder
   private tabItem(label: string, index: number) {
-    Row({ space: 6 }) {
-      Text(label)
-        .fontSize(TEXT_SM)
-        .fontColor(this.tab === index ? palette().foreground : palette().mutedForeground)
-      if (index === 2 && this.rev >= 0 && this.pointCount() > 0) {
-        Text(String(this.labelBadge))
-          .fontSize(TEXT_XS)
-          .fontColor(palette().secondaryForeground)
-          .backgroundColor(palette().secondary)
-          .borderRadius(9)
-          .padding({ left: 6, right: 6, top: 1, bottom: 1 })
+    // h-14 (56px) like the web trigger, with the active rule as the web's
+    // `after:inset-x-3 after:bottom-0 after:h-0.5`: text-width only and flush
+    // with the header's bottom edge. A Stack pins the rule to the bottom; the
+    // label is centred in the full height.
+    Stack({ alignContent: Alignment.Bottom }) {
+      Row({ space: 6 }) {
+        Text(label)
+          .fontSize(TEXT_SM)
+          .fontColor(this.tab === index ? palette().foreground : palette().mutedForeground)
+        if (index === 2 && this.rev >= 0 && this.pointCount() > 0) {
+          Text(String(this.labelBadge))
+            .fontSize(TEXT_XS)
+            .fontColor(palette().secondaryForeground)
+            .backgroundColor(palette().secondary)
+            .borderRadius(9)
+            .padding({ left: 6, right: 6, top: 1, bottom: 1 })
+        }
       }
+      .height(56)
+      .alignItems(VerticalAlign.Center)
+
+      Row()
+        .height(2)
+        .borderRadius(1)
+        .backgroundColor(this.tab === index ? palette().brand : '#00000000')
     }
-    .height(54)
+    .height(56)
     .padding({ left: 12, right: 12 })
-    .border({
-      width: { bottom: 2 },
-      color: this.tab === index ? palette().brand : '#00000000',
-    })
     .onClick(() => {
       AppStore.setTab(index);
     })
@@ -490,7 +511,7 @@ export struct AppShell {
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .constraintSize({ maxWidth: 260 })
-            AppIcon({ symbol: 'sys.symbol.chevron_down', iconSize: 16, color: palette().mutedForeground })
+            AppIcon({ path: CHEVRON_DOWN, iconSize: 16, color: palette().mutedForeground })
           }
           .height(36)
           .padding({ left: 12, right: 12 })
@@ -517,7 +538,7 @@ export struct AppShell {
             label: this.uploading ? 'Uploading' : 'Upload your floor plan',
             variant: 'outline',
             small: true,
-            iconPath: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M17 8l-5-5-5 5 M12 3v12',
+            iconPath: UPLOAD,
             disabled: this.uploading,
             onTap: () => {
               this.upload();
@@ -536,7 +557,7 @@ export struct AppShell {
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .constraintSize({ maxWidth: 240 })
-            AppIcon({ symbol: 'sys.symbol.chevron_down', iconSize: 16, color: palette().mutedForeground })
+            AppIcon({ path: CHEVRON_DOWN, iconSize: 16, color: palette().mutedForeground })
           }
           .height(36)
           .padding({ left: 12, right: 12 })
@@ -550,7 +571,7 @@ export struct AppShell {
 
         if (this.labelSpeedProblem !== '') {
           Row({ space: 6 }) {
-            AppIcon({ symbol: 'sys.symbol.exclamationmark_circle', iconSize: 16, color: palette().warning })
+            AppIcon({ path: TRIANGLE_ALERT, iconSize: 16, color: palette().warning })
             Text(this.labelSpeedProblem)
               .fontSize(TEXT_SM)
               .fontWeight(FontWeight.Medium)
@@ -650,7 +671,7 @@ export struct AppShell {
           ForEach(this.filteredPlans(), (name: string) => {
             Row({ space: 8 }) {
               if (AppStore.surveyName === name) {
-                AppIcon({ symbol: 'sys.symbol.checkmark', iconSize: 16, color: palette().brand })
+                AppIcon({ path: CHECK, iconSize: 16, color: palette().brand })
               } else {
                 Text('')
                   .width(16)
@@ -688,7 +709,7 @@ export struct AppShell {
 
       Row({ space: 8 }) {
         AppIcon({
-          path: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M17 8l-5-5-5 5 M12 3v12',
+          path: IMAGE_PLUS,
           iconSize: 16,
           color: palette().mutedForeground,
         })

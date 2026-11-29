@@ -5,6 +5,7 @@
  */
 import { AppStore } from '../store/AppStore';
 import { Measurement } from '../wifi/Measurement';
+import { CHECK, CIRCLE_ALERT, TRIANGLE_ALERT, X } from '../common/Icons';
 import {
   AppButton,
   AppIcon,
@@ -72,11 +73,11 @@ export struct MeasurementPanelView {
               .height(10)
               .fill(palette().brand)
           } else if (AppStore.job.state === 'done' && AppStore.job.warning === undefined) {
-            AppIcon({ symbol: 'sys.symbol.checkmark_circle', iconSize: 16, color: palette().success })
+            AppIcon({ path: CHECK, iconSize: 16, color: palette().success })
           } else if (AppStore.job.state === 'done') {
-            AppIcon({ symbol: 'sys.symbol.exclamationmark_circle', iconSize: 16, color: palette().warning })
+            AppIcon({ path: TRIANGLE_ALERT, iconSize: 16, color: palette().warning })
           } else {
-            AppIcon({ symbol: 'sys.symbol.exclamationmark_circle', iconSize: 16, color: palette().destructive })
+            AppIcon({ path: CIRCLE_ALERT, iconSize: 16, color: palette().destructive })
           }
           Text(this.title())
             .fontSize(TEXT_SM)
@@ -87,7 +88,7 @@ export struct MeasurementPanelView {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
           if (AppStore.job.state !== 'running' && AppStore.job.state !== 'saving') {
             IconButton({
-              symbol: 'sys.symbol.xmark',
+              path: X,
               buttonSize: 24,
               iconSize: 14,
               color: palette().mutedForeground,
