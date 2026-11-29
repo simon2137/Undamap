@@ -38,7 +38,7 @@ import { getLogger } from '../common/Log';
 const logger = getLogger('survey-store');
 
 /** The version recorded in every file's meta (the ported web release). */
-export const APP_VERSION: string = '0.10.0';
+export const APP_VERSION: string = '1.0.0';
 export const SURVEY_SCHEMA_VERSION: number = 2;
 
 export interface ReadResult {
