@@ -10,7 +10,6 @@
  * (AppStatus.iperf3Version, null when it is not).
  */
 import { socket } from '@kit.NetworkKit';
-import { LengthMetrics } from '@kit.ArkUI';
 import { IperfCommands, SettingsPatch } from '../model/Types';
 import { DEFAULT_IPERF_PORT, defaultIperfCommands } from '../model/Defaults';
 import { formatArgs, iperfArgsProblem, splitArgs } from '../model/IperfCommands';
@@ -27,6 +26,7 @@ import {
   ROTATE_CCW,
   X,
 } from '../common/Icons';
+import { t } from '../common/I18n';
 import {
   AppButton,
   AppIcon,
@@ -124,12 +124,21 @@ function isLocalAddress(parsed: ServerAddress): boolean {
 @Component
 export struct SpeedSettings {
   @StorageLink('rev') @Watch('onStoreChanged') rev: number = 0;
+  /** the window's width in vp, for the sm: breakpoint of the two cards */
+  @StorageLink('windowWidth') windowWidth: number = 1440;
 
   @State private checking: boolean = false;
   /** the address the last connection test was made for */
   @State private checkedAddress: string = '';
   @State private checkedReachable: boolean = false;
   @State private checkedReason: string = '';
+  /**
+   * measureSpeed as a @State copy. ArkUI only re-evaluates an attribute that
+   * reads a state variable directly: a method that reads AppStore.doc and
+   * @StorageLink('rev') only indirectly was not tracked, so the checked card
+   * kept its highlight after the setting changed.
+   */
+  @State private speedMode: boolean = false;
   @State private advancedOpen: boolean = false;
   @State private serverDraft: string = '';
   private serverSeeded: string = '';
@@ -167,7 +176,7 @@ export struct SpeedSettings {
     Column({ space: 20 }) {
       this.measureMode()
       this.scanRow()
-      if (this.rev >= 0 && this.measureSpeed()) {
+      if (this.speedMode) {
         this.serverRow()
         this.checklist()
         this.durationRow()
@@ -183,56 +192,139 @@ export struct SpeedSettings {
 
   aboutToAppear(): void {
     this.seedServerDraft();
+    this.speedMode = this.measureSpeed();
   }
 
   onStoreChanged(): void {
     this.seedServerDraft();
+    this.speedMode = this.measureSpeed();
   }
 
   @Builder
   measureMode() {
     Column({ space: 6 }) {
-      Text('What to measure')
+      Text(t('What to measure'))
         .fontSize(TEXT_SM)
         .fontWeight(FontWeight.Medium)
         .fontColor(palette().foreground)
-      // The web app uses grid sm:grid-cols-2, whose items stretch to the
-      // height of the tallest one. Flex with ItemAlign.Stretch does that: the
-      // line takes the height of the taller card and both cards fill it. The
-      // cards must stay direct children with no height of their own - a
-      // layoutWeight or height('100%') inside makes them grow to the whole
-      // remaining page instead.
-      Flex({
-        direction: FlexDirection.Row,
-        alignItems: ItemAlign.Stretch,
-        space: { main: LengthMetrics.vp(8) },
-      }) {
-        ModeOption({
-          checked: !this.measureSpeed(),
-          title: 'Signal only',
-          body: 'Nothing to set up. About 2 seconds per spot. Shows where the signal is weak.',
-          onSelect: () => {
-            this.setMeasureSpeed(false);
-          },
-        })
-          .flexGrow(1)
-          .flexBasis(0)
+      // The web app uses `grid gap-2 sm:grid-cols-2`: one column below 640px,
+      // two above, and the items stretch to the height of the taller one.
+      // The cards are drawn inline (not as a child component) so that the
+      // checked one follows the setting: a child's @Prop did not refresh here.
+      if (this.twoColumns()) {
+        // Equal halves, each card as tall as its own text: the two cards differ
+        // in height and the border hugs the text (see the "Signal only" card in
+        // the reference). layoutWeight keeps the width available while the text
+        // is measured; flexBasis(0) clipped the longer card's last line.
+        Row({ space: 8 }) {
+          Column() {
+            this.signalOnlyCard()
+          }
+          .layoutWeight(1)
 
-        ModeOption({
-          checked: this.measureSpeed(),
-          title: 'Signal and speed',
-          body: 'Needs iperf3 here and on a second computer, wired to the router. About 6 to 10 seconds per spot. Shows the speed you actually get.',
-          onSelect: () => {
-            this.setMeasureSpeed(true);
-          },
-        })
-          .flexGrow(1)
-          .flexBasis(0)
+          Column() {
+            this.speedCard()
+          }
+          .layoutWeight(1)
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Top)
+      } else {
+        Column({ space: 8 }) {
+          this.signalOnlyCard()
+          this.speedCard()
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
       }
-      .width('100%')
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
+  }
+
+  /** sm:grid-cols-2 — Tailwind's sm breakpoint, 640px, on the window. */
+  private twoColumns(): boolean {
+    return this.windowWidth >= 640;
+  }
+
+  /** The radio of a "What to measure" card: 16vp, on the title's line. */
+  @Builder
+  radio(checked: boolean) {
+    Stack() {
+      Circle()
+        .width(16)
+        .height(16)
+        .fill(checked ? palette().brand : '#00000000')
+        .stroke(checked ? palette().brand : palette().input)
+        .strokeWidth(1)
+      if (checked) {
+        Circle()
+          .width(6)
+          .height(6)
+          .fill('#FFFFFF')
+      }
+    }
+    .width(16)
+    .height(16)
+    // the web radio is h-4 w-4 with mt-0.5, so it sits on the title's line
+    .margin({ top: 2 })
+  }
+
+  @Builder
+  signalOnlyCard() {
+    Row({ space: 12 }) {
+      this.radio(!this.speedMode)
+      Column({ space: 4 }) {
+        Text(t('Signal only'))
+          .fontSize(TEXT_SM)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(palette().foreground)
+        Text(t('Nothing to set up. About 2 seconds per spot. Shows where the signal is weak.'))
+          .fontSize(TEXT_XS)
+          .fontColor(palette().mutedForeground)
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+    .padding(12)
+    .alignItems(VerticalAlign.Top)
+    // bg-brand-soft/60 is a 60% wash over the surface, not a solid fill
+    .backgroundColor(this.speedMode ? palette().surface : withAlpha(palette().brandSoft, 0.6))
+    .borderRadius(RADIUS_MD)
+    .borderWidth(1)
+    .borderColor(this.speedMode ? palette().border : palette().brand)
+    .onClick(() => {
+      this.setMeasureSpeed(false);
+    })
+  }
+
+  @Builder
+  speedCard() {
+    Row({ space: 12 }) {
+      this.radio(this.speedMode)
+      Column({ space: 4 }) {
+        Text(t('Signal and speed'))
+          .fontSize(TEXT_SM)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(palette().foreground)
+        Text(t('Needs iperf3 here and on a second computer, wired to the router. About 6 to 10 seconds per spot. Shows the speed you actually get.'))
+          .fontSize(TEXT_XS)
+          .fontColor(palette().mutedForeground)
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+    .padding(12)
+    .alignItems(VerticalAlign.Top)
+    .backgroundColor(this.speedMode ? withAlpha(palette().brandSoft, 0.6) : palette().surface)
+    .borderRadius(RADIUS_MD)
+    .borderWidth(1)
+    .borderColor(this.speedMode ? palette().brand : palette().border)
+    .onClick(() => {
+      this.setMeasureSpeed(true);
+    })
   }
 
   /* ---------- the server ---------- */
@@ -241,8 +333,8 @@ export struct SpeedSettings {
   serverRow() {
     Column({ space: 6 }) {
       FormRow({
-        label: 'Speed test server (uses iperf3)',
-        help: SERVER_HELP,
+        label: t('Speed test server (uses iperf3)'),
+        help: t(SERVER_HELP),
       }) {
         this.serverField()
       }
@@ -262,7 +354,7 @@ export struct SpeedSettings {
     // row, the input itself capped at max-w-sm (384px).
     Row({ space: 8 }) {
       Column() {
-        TextInput({ text: this.serverDraft, placeholder: '192.168.1.10' })
+        TextInput({ text: this.serverDraft, placeholder: t('192.168.1.10') })
           .height(36)
           .width('100%')
           .fontSize(TEXT_SM)
@@ -286,7 +378,7 @@ export struct SpeedSettings {
       }
       .width(384)
       AppButton({
-        label: 'Test connection',
+        label: t('Test connection'),
         variant: 'outline',
         small: true,
         iconPath: this.checking ? LOADER_CIRCLE : PLUG_ZAP,
@@ -308,18 +400,18 @@ export struct SpeedSettings {
     Column({ space: 8 }) {
       ChecklistItem({
         state: this.iperf3State(),
-        title: 'iperf3 installed on this computer',
+        title: t('iperf3 installed on this computer'),
         detail: this.iperf3Detail(),
       })
       ChecklistItem({
         state: this.serverState(),
-        title: 'Speed test server answers',
+        title: t('Speed test server answers'),
         detail: this.serverDetail(),
       })
       ChecklistItem({
         state: 'advice',
-        title: 'Server wired to the router',
-        detail: 'Connect the server with a cable. Over Wi-Fi it shares the air with this laptop, and the result is roughly halved.',
+        title: t('Server wired to the router'),
+        detail: t('Connect the server with a cable. Over Wi-Fi it shares the air with this laptop, and the result is roughly halved.'),
       })
     }
     .width('100%')
@@ -348,8 +440,8 @@ export struct SpeedSettings {
   scanRow() {
     Column({ space: 6 }) {
       FormRow({
-        label: 'Scan all access points',
-        help: SCAN_HELP,
+        label: t('Scan all access points'),
+        help: t(SCAN_HELP),
       }) {
         this.scanField()
       }
@@ -364,7 +456,7 @@ export struct SpeedSettings {
       AppSwitch({ checked: this.scanNearby(), onToggle: (on: boolean) => {
         this.setScanNearby(on);
       } })
-      Text(this.scanNearby() ? 'Scanned at each spot' : 'Not scanned')
+      Text(this.scanNearby() ? t('Scanned at each spot') : t('Not scanned'))
         .fontSize(TEXT_SM)
         .fontColor(palette().foreground)
         .onClick(() => {
@@ -379,8 +471,8 @@ export struct SpeedSettings {
   durationRow() {
     Column({ space: 6 }) {
       FormRow({
-        label: 'Test duration (seconds)',
-        help: DURATION_HELP,
+        label: t('Test duration (seconds)'),
+        help: t(DURATION_HELP),
       }) {
         this.durationField()
       }
@@ -411,8 +503,8 @@ export struct SpeedSettings {
   udpRow() {
     Column({ space: 6 }) {
       FormRow({
-        label: 'Jitter and lost packets',
-        help: UDP_ROW_HELP,
+        label: t('Jitter and lost packets'),
+        help: t(UDP_ROW_HELP),
       }) {
         this.udpField()
       }
@@ -427,7 +519,7 @@ export struct SpeedSettings {
       AppSwitch({ checked: this.udpTests(), onToggle: (on: boolean) => {
         this.setUdpTests(on);
       } })
-      Text(this.udpTests() ? 'Measured (UDP tests on)' : 'Not measured')
+      Text(this.udpTests() ? t('Measured (UDP tests on)') : t('Not measured'))
         .fontSize(TEXT_SM)
         .fontColor(palette().foreground)
         .onClick(() => {
@@ -444,7 +536,7 @@ export struct SpeedSettings {
     // py-1 with the chevron pushed to the far right.
     Column({ space: 12 }) {
       Row() {
-        Text('Advanced: iperf3 options')
+        Text(t('Advanced: iperf3 options'))
           .fontSize(TEXT_SM)
           .fontWeight(FontWeight.Medium)
           .fontColor(palette().foreground)
@@ -473,8 +565,8 @@ export struct SpeedSettings {
 
           IperfOptionsField({
             test: 'tcpDownload',
-            label: 'Download (TCP)',
-            help: IPERF_HELP,
+            label: t('Download (TCP)'),
+            help: t(IPERF_HELP),
             value: this.argsFor('tcpDownload'),
             onChange: (args: string[]) => {
               this.setOptions('tcpDownload', args);
@@ -482,8 +574,8 @@ export struct SpeedSettings {
           })
           IperfOptionsField({
             test: 'tcpUpload',
-            label: 'Upload (TCP)',
-            help: IPERF_HELP,
+            label: t('Upload (TCP)'),
+            help: t(IPERF_HELP),
             value: this.argsFor('tcpUpload'),
             onChange: (args: string[]) => {
               this.setOptions('tcpUpload', args);
@@ -491,8 +583,8 @@ export struct SpeedSettings {
           })
           IperfOptionsField({
             test: 'udpDownload',
-            label: 'Fixed-rate download (UDP)',
-            help: UDP_HELP,
+            label: t('Fixed-rate download (UDP)'),
+            help: t(UDP_HELP),
             value: this.argsFor('udpDownload'),
             onChange: (args: string[]) => {
               this.setOptions('udpDownload', args);
@@ -500,8 +592,8 @@ export struct SpeedSettings {
           })
           IperfOptionsField({
             test: 'udpUpload',
-            label: 'Fixed-rate upload (UDP)',
-            help: UDP_HELP,
+            label: t('Fixed-rate upload (UDP)'),
+            help: t(UDP_HELP),
             value: this.argsFor('udpUpload'),
             onChange: (args: string[]) => {
               this.setOptions('udpUpload', args);
@@ -509,7 +601,7 @@ export struct SpeedSettings {
           })
 
           AppButton({
-            label: 'Reset options to defaults',
+            label: t('Reset options to defaults'),
             variant: 'ghost',
             small: true,
             iconPath: ROTATE_CCW,
@@ -581,14 +673,14 @@ export struct SpeedSettings {
   private serverHint(): string {
     const address: string = this.serverAddress();
     if (address === '') {
-      return 'Enter the address of the computer that runs iperf3 -s.';
+      return t('Enter the address of the computer that runs iperf3 -s.');
     }
     const parsed: ServerAddress | null = parseServerAddress(address);
     if (parsed === null) {
-      return "This doesn't look like an address. Use a host name or IP address, optionally followed by :port.";
+      return t('This doesn\'t look like an address. Use a host name or IP address, optionally followed by :port.');
     }
     if (isLocalAddress(parsed)) {
-      return 'This is this computer: the test would not go over Wi-Fi. Use another computer on your network.';
+      return t('This is this computer: the test would not go over Wi-Fi. Use another computer on your network.');
     }
     return '';
   }
@@ -609,10 +701,10 @@ export struct SpeedSettings {
     if (version === null) {
       // There is no iperf3 binary to install here: without the built-in
       // client the speed tests are skipped, and no install hint applies.
-      return 'Not found, so speed tests are skipped.';
+      return t('Not found, so speed tests are skipped.');
     }
     if (AppStore.status.mockMode) {
-      return 'Mock mode makes up the speed results.';
+      return t('Mock mode makes up the speed results.');
     }
     return version;
   }
@@ -626,7 +718,7 @@ export struct SpeedSettings {
 
   private serverDetail(): string {
     if (!this.hasCheck()) {
-      return 'Click Test connection to check.';
+      return t('Click Test connection to check.');
     }
     if (this.checkedReachable) {
       return `${this.serverAddress()} accepted the connection.`;
@@ -637,6 +729,10 @@ export struct SpeedSettings {
   /* ---------- writing settings ---------- */
 
   private setMeasureSpeed(speed: boolean): void {
+    if (speed === this.speedMode) {
+      return;
+    }
+    this.speedMode = speed;
     const patch: SettingsPatch = { measureSpeed: speed };
     AppStore.patchSettings(patch);
   }
@@ -709,61 +805,6 @@ export struct SpeedSettings {
     });
   }
 
-}
-
-/** One of the two "What to measure" cards: a radio and its explanation. */
-@Component
-struct ModeOption {
-  @Prop checked: boolean = false;
-  @Prop title: string = '';
-  @Prop body: string = '';
-  onSelect: () => void = () => {};
-
-  build() {
-    Row({ space: 12 }) {
-      Stack() {
-        Circle()
-          .width(16)
-          .height(16)
-          .fill(this.checked ? palette().brand : '#00000000')
-          .stroke(this.checked ? palette().brand : palette().input)
-          .strokeWidth(1)
-        if (this.checked) {
-          Circle()
-            .width(6)
-            .height(6)
-            .fill('#FFFFFF')
-        }
-      }
-      .width(16)
-      .height(16)
-      .margin({ top: 2 })
-
-      Column({ space: 2 }) {
-        Text(this.title)
-          .fontSize(TEXT_SM)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(palette().foreground)
-        Text(this.body)
-          .fontSize(TEXT_XS)
-          .fontColor(palette().mutedForeground)
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-    }
-    .width('100%')
-    .padding(12)
-    .alignItems(VerticalAlign.Top)
-    // The web app tints the checked card with bg-brand-soft/60, a 60%
-    // wash over the surface rather than a solid fill.
-    .backgroundColor(this.checked ? withAlpha(palette().brandSoft, 0.6) : palette().surface)
-    .borderRadius(RADIUS_MD)
-    .borderWidth(1)
-    .borderColor(this.checked ? palette().brand : palette().border)
-    .onClick(() => {
-      this.onSelect();
-    })
-  }
 }
 
 /** One line of the "Speed setup" checklist. */
@@ -872,7 +913,7 @@ struct IperfOptionsField {
 
   @Builder
   optionField() {
-    TextInput({ text: this.draft, placeholder: 'No extra options' })
+    TextInput({ text: this.draft, placeholder: t('No extra options') })
       .height(36)
       .width('100%')
       .fontSize(TEXT_XS)
