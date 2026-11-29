@@ -715,3 +715,65 @@ if (signature === this.renderedDocStamp && this.rendered.length > 0) {
 3. D5 已经声明"切换主题会重建 shell 子树"，本条属于其登记范围内。
 
 **登记方式**：作为 D5 的实例写在此处，不新增 D 编号。若后续要修，正确做法是把 `theme` 并入 `pointsSignature()`，并接受一次重渲染开销。
+
+---
+
+## 11. 本轮四项修复与多语言（已全部在模拟器验收）
+
+### 11.1 列表删除后确认弹窗不消失
+
+`PointsTab` 原来用 `CustomDialogController` 打开删除确认框。ArkUI 的 `CustomDialogController.close()` 与列表数据变更（`AppStore.deletePoints` → `bump()` → 表格重建）在同一个 tick 里竞争：数据先重建，弹窗的宿主节点被回收，`close()` 落空，遮罩留在屏上，必须点一下遮罩才散。
+
+改法：删除确认框改为**受控组件** `ConfirmDialog`，放在 `PointsTab` 自己的 `Stack` 里，用 `@State deleteOpen` 控制。数据变更不再能回收它，`deleteOpen = false` 一定生效。
+
+**验收（2in1，全新安装）**：测点页勾选 Point_1 → 点"删除" → 弹窗出现（标题"删除 1 个测点？"、正文"它们将从本次调查中移除，且无法撤销。"、按钮"取消/删除"）→ 点"删除" → 弹窗消失、列表首行直接变成 Point_2，遮罩同时消失，无需二次点击。
+
+### 11.2 What to measure 两个卡片
+
+原实现用 `ModeOption` 子组件承载选中态，父组件的 `@State` 变化传不进 `@Prop`，导致点击后高亮不跟随。改为在 `SpeedSettings` 内联 `signalOnlyCard()` / `speedCard()` 两个 `@Builder`，直接读 `this.speedMode`，并在 `aboutToAppear` 里从 `AppStore` 同步一次初值。
+
+布局按上游 `grid gap-2 sm:grid-cols-2`：`windowWidth >= 640` 时 `Row` + 两个 `layoutWeight(1)`，否则 `Column`。卡片用 `VerticalAlign.Top` 对齐，各自高度由自身文字决定——即"信号与速率"卡比"仅信号"卡高，边框贴着文字走，与参考图一致（此前用 `Flex(ItemAlign.Stretch)` 会把长文案最后一行裁掉）。
+
+**验收（2in1，中文）**：默认"信号与速率"高亮（浅紫底 + 品牌色描边 + 实心单选圈），"仅信号"为白底灰边空心圈；点"仅信号"后高亮立即切过去，反之亦然。两卡并排、左卡较矮、边框随文字收紧，与参考图一致。
+
+### 11.3 Settings 两栏 → 一栏
+
+`FormSection`（`components/Ui.ets`）改读 `@StorageLink('windowWidth')`，`twoColumns()` 用 `windowWidth >= 768`（对应 Tailwind `md`）。
+
+**验收（2in1）**：全屏窗口（物理宽 2090px）时两栏——左"测量"标题+说明，右"测量内容"卡片；从窗口右边缘向内拖到物理宽 1237px 后，变单栏——"测量"标题在上，"测量内容"标签紧随其下，说明文字再下一行。拖回原宽恢复两栏。断点切换正确。
+
+> 记录一条工具经验：`devecocli ui drag <x1> <y1> <x2> <y2>` 从**窗口边框**起拖才能改窗口大小（此前在内容区起拖无效，误判为"模拟器不支持改窗口"）。拖动时偶发把应用切到后台，用 `aa start` 拉回即可。
+
+### 11.4 多语言（简体中文 / English，默认简体中文）
+
+新增 `common/I18n.ets`：
+
+- `t(english)` —— 英文串本身就是字典 key。`lang === 'en'` 时原样返回，保证英文界面与上游**逐字一致**；否则查 `ZH` 表。
+- `fill(text, values)` 替换 `{key}` 占位；`pointsCount()`、`currentLang()`、`setLang()`、`initLang(context)`。
+- 语言存于 preferences（store `settings`，key `lang`），`Index.aboutToAppear` 首帧前读取，写入 `AppStorage('lang')`。
+
+**切换后整壳重建**：只改 `.id()` 不生效（实测切到英文后页签仍是中文）。最终在 `Index.ets` 的 `build()` 里用分支强制重建子树：
+
+```ets
+if (this.lang === 'en') {
+  AppShell({ themeEpoch: this.themeEpoch }).id('shell-en')
+} else {
+  AppShell({ themeEpoch: this.themeEpoch }).id('shell-zh')
+}
+```
+
+分支切换让 ArkUI 销毁并重建 `AppShell`，所有 `t()` 重新求值。
+
+**日期跟随界面语言**：`Format.ets` 原来用 `i18n.System.getSystemLocale()`（设备语言），改为 `uiLocale()` 读 `AppStorage('lang')` → `en-US` / `zh-CN`。英文界面显示 `Oct 25, 18:12`，中文显示 `10月25日, 18:12`。
+
+**翻译覆盖范围**（约 290 条）：页签与标题栏、调查条、测点表头与空行、测点详情、平面图信息行与提示、热图图例与页脚、Settings 全部区块（测量内容、接入点命名、使用统计、本次调查、删除、语言）、Speed settings 全部帮助文案、测量面板、关于对话框、报告问题对话框、确认对话框。
+
+**验收（2in1，全新安装）**：默认简体中文；设置→语言→English 后，页签变 `Floor plan / Heat maps / Survey points / Settings`、调查条变 `Floor plan / Demo flat.png / Measuring / Signal and speed / No speed test server set / Survey points / Last measured / Oct 25, 18:12`，测点表头与设置全部英文；再切回简体中文全部还原。**杀进程重启后仍保持 English**（`aa force-stop` + `aa start`，布局 dump 全英文，日期 `Oct 25, 18:12`）。
+
+**验收（平板模拟器 2880×1920）**：全新安装、授予位置权限后为简体中文，两栏设置、日期 `10月25日, 18:12`、What to measure 两卡并排中文文案，均正常。
+
+### 11.5 顺手清掉的临时埋点
+
+诊断"批量 Use/Ignore 慢"时在 `AppStore.persist`、`SurveyStore.mutate`、`HeatmapsTab.renderNow`、`PointsTab.deleteSelected` 加的 `Date.now()` 计时日志全部移除（`AppStore` / `HeatmapsTab` 因此不再需要 `getLogger`，一并删掉 import 与 logger 常量）。`WifiScanner` 里的 `scan settle … ms` 是 §8.3 自适应扫描的正常日志，保留。
+
+同时把 `SurveyOps.setPointsEnabled(survey, ids, enabled)` 接上：`PointsTab.setSelectedEnabled` 现在走一次 read-modify-write，而不是每点一次 `updatePoint`（每次都会整份读写 + 全量 JSON 解析），批量 Use/Ignore 不再逐点落盘。
