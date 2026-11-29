@@ -114,6 +114,7 @@ Tauri 2 桌面壳（desktop/src-tauri）                 ← 窗口只加载 lau
 | **D7** | 材质 | `backdrop-blur-sm`（吸顶头部）、`backdrop-blur-[2px]`（弹窗遮罩）、`shadow-float` | 合成算法不同，观感有差 | 用 `backgroundBlurStyle` 近似 | 层级与明暗关系正确；不追求逐像素一致 |
 | **D8** | 滚动/吸顶机制 | Web `sticky top-0` + `overflow-x-auto` | 机制不同、效果等价 | 无需缩小 | 头部吸顶、tab 条横向滚动可用 |
 | **D9** | 设备形态 | 上游响应式（`sm:` 断点） | 本工程仅 `tablet` / `2in1` | 需另做 phone 布局 | 1:1 仅在声明的形态内成立 |
+| **D10** | 点阵底板 | 上游用 CSS `radial-gradient(circle, token 1px, transparent 1px)` + `background-size: 16px 16px` 平铺；ArkUI 无等价的 `radial-gradient` 背景 | 平面图底板少一层 1px 点阵纹理；亮色下 `#CBCFD7` 落在 `#FCFCFD` 上对比极低，肉眼几乎看不出，**暗色下 `#373B43` 落在 `#181A20` 上非常明显** | 已用 `Canvas` + `fillRect` 逐点绘制复原（16vp 网格、1vp 点、从 (8,8) 起） | 点阵存在且网格步长 16、点径 1；`plateDot` 令牌随主题切换 |
 
 #### D1 的量化结果（1440 视口实测，同一批字符串）
 
@@ -147,9 +148,9 @@ Tauri 2 桌面壳（desktop/src-tauri）                 ← 窗口只加载 lau
 5. **文案逐字一致**；
 6. 交互位置与触发方式一致；
 7. 状态齐全（空态、加载、错误、hover、focus、disabled）；
-8. 偏差显式登记（即上表 D1–D9）。
+8. 偏差显式登记（即上表 D1–D10）。
 
-`port-spec/` 里已有的 `[N/A on HarmonyOS]`（10 处）、`[UNCLEAR]`（2 处）、`[DECIDE]`（9 处）标记就是这个思路，本文件的 D1–D9 是其补充。
+`port-spec/` 里已有的 `[N/A on HarmonyOS]`（10 处）、`[UNCLEAR]`（2 处）、`[DECIDE]`（9 处）标记就是这个思路，本文件的 D1–D10 是其补充。
 
 ---
 
@@ -295,7 +296,7 @@ Tauri 2 桌面壳（desktop/src-tauri）                 ← 窗口只加载 lau
 | BSSID 随机化导致 AP 绑定失效 | 中 | 高 | 真机确认；必要时申请系统权限或改用 SSID+频段启发式 |
 | iperf3 数值偏差 | 中 | 高 | 按 7.2 对表；文档标注差异 |
 | 导出 PNG 分辨率不足 | 高（已发生） | 中 | 原生侧整幅合成（D6） |
-| 材质/动效观感差异被当成 bug | 高 | 低 | 用本文 D1–D9 提前登记 |
+| 材质/动效观感差异被当成 bug | 高 | 低 | 用本文 D1–D10 提前登记 |
 | 上游继续迭代，差距扩大 | 中 | 中 | `scripts/sync-upstream.ps1` 定期对表（见 `UPSTREAM.md`） |
 | 未签名 HAP 无法分发 | 确定 | 中 | 发布前配 AGC 证书 |
 
@@ -305,7 +306,7 @@ Tauri 2 桌面壳（desktop/src-tauri）                 ← 窗口只加载 lau
 
 | 阶段 | 内容 | 产出 |
 | --- | --- | --- |
-| **P0** | 结案可行性；把 D1–D9 写入验收标准 | 本文档 |
+| **P0** | 结案可行性；把 D1–D10 写入验收标准 | 本文档 |
 | **P1（已完成）** | 追平 1.0.0：`nearby-networks` 数据层 → 采集 → Scanned signal 热图 → 详情联动 | 分支 `feat/upstream-1.0.0`，见 §6.4 |
 | **P2（下一步）** | 真机验证 + iperf3 数值对表 | 验证报告 |
 | **P3** | 收尾：D6 导出分辨率、签名、发布 | 可分发 HAP |
