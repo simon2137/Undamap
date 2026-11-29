@@ -421,8 +421,13 @@ export struct HeatmapsTab {
   /** "" is a hidden network's real name, so a pick needs its own flag */
   @State private networkPicked: boolean = false;
   @State private scanSplit: string = 'best';
-  /** the gallery's measured width in vp, for the grid's column count */
-  @State private galleryW: number = 0;
+  /**
+   * The window width in vp. The upstream grid's breakpoints are Tailwind's
+   * `md:` (768px) and `2xl:` (1536px), which media queries resolve against the
+   * viewport, not against the element's own box — so this must be the window,
+   * not the gallery container.
+   */
+  @StorageLink('windowWidth') windowWidth: number = 1440;
   @StorageLink('rev') @Watch('onStoreChanged') rev: number = 0;
 
   private renderSeq: number = 0;
@@ -1409,12 +1414,6 @@ export struct HeatmapsTab {
           }, (row: MapRender[]) => row.length > 0 ? row[0].spec.key : 'row')
         }
         .width('100%')
-        .onAreaChange((_oldValue: Area, newValue: Area) => {
-          const w: number = Number(newValue.width);
-          if (w > 0 && Math.abs(w - this.galleryW) >= 1) {
-            this.galleryW = w;
-          }
-        })
       }
     }
     .alignItems(HorizontalAlign.Start)
@@ -1426,15 +1425,20 @@ export struct HeatmapsTab {
    * row (`grid-cols-1`), otherwise two columns from the `md` breakpoint (768px)
    * and three from `2xl` (1536px). Below `md` it stays a single column, which is
    * what a phone-width window would get.
+   *
+   * The breakpoints are measured against the window, because that is what
+   * Tailwind's media queries see. Measuring the gallery instead made a 900px
+   * window collapse to one column where the web shows two: the sidebar takes
+   * 256+24px, leaving ~572 for a gallery that then fails the 768 test.
    */
   private mapColumns(): number {
     if (this.rendered.length <= 1) {
       return 1;
     }
-    if (this.galleryW >= 1536) {
+    if (this.windowWidth >= 1536) {
       return 3;
     }
-    return this.galleryW >= 768 ? 2 : 1;
+    return this.windowWidth >= 768 ? 2 : 1;
   }
 
   /** The prepared maps sliced into rows of `mapColumns()` items. */
