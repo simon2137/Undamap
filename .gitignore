@@ -11,6 +11,12 @@ local.properties
 *.hsp
 *.app
 
+# Signing: devecocli / DevEco write the debug keystore passwords into this file
+# in plain text, and it is per-machine (absolute paths under ~/.ohos). The
+# tracked version stays at "signingConfigs": [] and each machine fills it in
+# locally - see README "Build and run".
+/build-profile.json5
+
 # DevEco Studio
 .idea/
 *.iml

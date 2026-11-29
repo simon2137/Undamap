@@ -74,6 +74,15 @@ The emulator accepts the unsigned debug build; for a device, add a signing
 config in `build-profile.json5` (DevEco: *Project structure → Signing
 configs*).
 
+`build-profile.json5` itself is not in the repository: DevEco and `devecocli
+signature generate` write the keystore passwords into it in plain text, and its
+paths are per-machine. Copy the tracked template once, then fill in the signing
+config:
+
+```bash
+cp build-profile.json5.example build-profile.json5
+```
+
 ### Mock mode
 
 Like the web app's `WIFI_HEATMAPPER_MOCK=1`, the whole app can run with
