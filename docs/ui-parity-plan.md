@@ -456,6 +456,18 @@ I WHM/wifi: scan settle 0 ms (REJECTED)
 
 在 14 / 15 / 16 / 18px 四档比对同字符串宽度：差率 **>3% 登记为 D 表例外**，≤3% 用 `letterSpacing` 微调。
 
+#### 8.5.1 Survey points 表格左右留白（已修）
+
+现象：Survey points 页的表格卡片外框是满宽的，但表格内容只占中间一截，左右各空出 278px。
+
+根因：上游是 `<table class="w-full">` + `table-layout: auto`，列宽之和小于容器时浏览器把富余宽度分摊给各列；本工程手写表格，列宽是写死的 vp 累加值（默认列 2378vp），卡片内宽 2934vp，ArkUI 的 `Scroll` 把偏窄的内容居中，于是两边留白。
+
+修正（`PointsTab.ets`）：`onAreaChange` 量出卡片内宽 `tableViewport`，`stretch() = tableViewport / naturalWidth()`（列已溢出时取 1，保留横向滚动），`cellWidth(column) = column.width * stretch()` 替换三处固定列宽。
+
+实测（全屏 3036px，density 2.15，卡片 x 51..2984）：修正前 `Name` 起始 x=475、`Measured` 右边缘 2673（右侧空 311px）；修正后 `Name` 起始 x=225、`Measured` 右边缘 2949，左右各只剩 16vp 的单元格内边距，与上游一致。
+
+注意：`Area.width` 返回的**已经是 vp**（实测浮窗下报 898.6，等于 946vp 减 48vp 内边距），不要再除 density。
+
 ### 8.6 暗色主题
 
 排到最后单独采一轮：桌面切 Dark theme，鸿蒙切主题后重采，色值单独比对。

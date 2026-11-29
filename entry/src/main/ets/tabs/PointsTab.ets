@@ -485,6 +485,8 @@ export struct PointsTab {
   @State private editingDraft: string = '';
   @State private hoveredId: string = '';
   @State private showColumns: boolean = false;
+  /** the card's inner width, measured so the table can fill it */
+  @State private tableViewport: number = 0;
 
   private tableScroller: Scroller = new Scroller();
   private deleteDialog: CustomDialogController | null = null;
@@ -623,12 +625,40 @@ export struct PointsTab {
     return columns;
   }
 
-  private tableWidth(): number {
+  /** The natural width of the table: the sum of the columns' own widths. */
+  private naturalWidth(): number {
     let width: number = 0;
     for (const column of this.visibleColumns()) {
       width += column.width;
     }
     return width > 0 ? width : 1;
+  }
+
+  /**
+   * How much to stretch each column so the table fills its card.
+   *
+   * The web table is `<table class="w-full">` with `table-layout: auto`: when
+   * the columns' own widths do not add up to the container, the browser hands
+   * the surplus out across them. The hand-rolled table here summed fixed vp
+   * widths instead, so with the default columns inside a wider card the
+   * content sat in the middle and left a blank strip on each side. 1 when the
+   * columns already overflow, which keeps the horizontal scroll.
+   */
+  private stretch(): number {
+    if (this.tableViewport <= 0) {
+      return 1;
+    }
+    const natural: number = this.naturalWidth();
+    return natural < this.tableViewport ? this.tableViewport / natural : 1;
+  }
+
+  /** A column's width on screen, after the stretch above. */
+  private cellWidth(column: PointsColumn): number {
+    return column.width * this.stretch();
+  }
+
+  private tableWidth(): number {
+    return this.naturalWidth() * this.stretch();
   }
 
   private filteredRows(): PointsRowData[] {
@@ -1168,6 +1198,15 @@ export struct PointsTab {
     .borderColor(palette().border)
     .backgroundColor(palette().surface)
     .clip(true)
+    // The web table is w-full, so it stretches to whatever the card gives it;
+    // measuring the card here lets the columns do the same (see stretch()).
+    // Area.width is already in vp, the same unit as the column widths.
+    .onAreaChange((_oldArea: Area, newArea: Area) => {
+      const inner: number = Number(newArea.width) - 2;
+      if (inner > 0 && Math.abs(inner - this.tableViewport) > 0.5) {
+        this.tableViewport = inner;
+      }
+    })
   }
 
   @Builder
@@ -1206,7 +1245,7 @@ export struct PointsTab {
         })
       }
     }
-    .width(column.width)
+    .width(this.cellWidth(column))
     .height(40)
     .padding({ left: 16, right: 16 })
     .justifyContent(column.align === 'left' ? FlexAlign.Start : FlexAlign.End)
@@ -1331,7 +1370,7 @@ export struct PointsTab {
           .fontFeature('"tnum" 1')
       }
     }
-    .width(column.width)
+    .width(this.cellWidth(column))
     .height(36)
     .padding({ left: 16, right: 16 })
     .justifyContent(column.align === 'left' ? FlexAlign.Start : FlexAlign.End)
