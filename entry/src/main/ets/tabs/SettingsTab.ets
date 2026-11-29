@@ -192,7 +192,9 @@ export struct SettingsTab {
     Row() {
       AppButton({
         label: 'Delete this floor plan',
-        variant: 'destructive',
+        // the web's DeleteFloorplanButton is variant="outline" size="sm"; only
+        // the confirmation dialog's own button is destructive
+        variant: 'outline',
         small: true,
         iconPath: TRASH_2,
         onTap: () => {

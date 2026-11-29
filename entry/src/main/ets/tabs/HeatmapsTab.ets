@@ -377,7 +377,10 @@ struct HeatmapTileView {
           })
         }
         .padding(8)
-        .position({ x: 0, y: 0 })
+        // the web puts these at the tile's top-right corner
+        // (HeatmapImage.tsx:19 `absolute right-2 top-2`); they stay visible
+        // here because a touch screen has no hover to reveal them (D4)
+        .position({ top: 0, right: 0 })
       }
     }
     .width('100%')

@@ -186,6 +186,30 @@ export struct FloorplanTab {
   private availableW: number = 0;
   private availableH: number = 0;
   private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
+  /** the dotted plate behind the plan: a 16vp grid of 1vp dots */
+  private plateCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
+  private plateW: number = 0;
+  private plateH: number = 0;
+
+  /**
+   * The web's `survey-plate` utility (globals.css:89-94) is
+   * `radial-gradient(hsl(var(--plate-dot)) 1px, transparent 1px)` tiled at
+   * 16px. ArkUI has no radial-gradient background, so the same grid is drawn
+   * on a canvas: one 1vp dot at the centre of every 16vp cell, i.e. starting
+   * at (8,8). The plate colour stays on the Column underneath.
+   */
+  private drawPlate(): void {
+    if (this.plateW <= 0 || this.plateH <= 0) {
+      return;
+    }
+    this.plateCtx.clearRect(0, 0, this.plateW, this.plateH);
+    this.plateCtx.fillStyle = palette().plateDot;
+    for (let y = 8; y < this.plateH; y += 16) {
+      for (let x = 8; x < this.plateW; x += 16) {
+        this.plateCtx.fillRect(x - 0.5, y - 0.5, 1, 1);
+      }
+    }
+  }
 
   aboutToAppear(): void {
     this.syncPlan();
@@ -202,6 +226,8 @@ export struct FloorplanTab {
       return;
     }
     this.redraw();
+    // the palette may have flipped with the theme
+    this.drawPlate();
   }
 
   private doc(): SurveyDocument | null {
@@ -729,6 +755,13 @@ export struct FloorplanTab {
             .height('100%')
             .backgroundColor(palette().plate)
 
+          Canvas(this.plateCtx)
+            .width('100%')
+            .height('100%')
+            .onReady(() => {
+              this.drawPlate();
+            })
+
           if (!this.imageReady) {
             Column() {
               Text('Loading floor plan')
@@ -897,8 +930,11 @@ export struct FloorplanTab {
         .borderColor(palette().border)
         .onAreaChange((oldValue: Area, newValue: Area) => {
           this.availableW = Number(newValue.width) - 40;
+          this.plateW = Number(newValue.width);
+          this.plateH = Number(newValue.height);
           this.computeFrame();
           this.redraw();
+          this.drawPlate();
         })
       }
       .width('100%')
