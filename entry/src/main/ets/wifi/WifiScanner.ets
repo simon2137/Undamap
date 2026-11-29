@@ -17,13 +17,29 @@ import { getLogger } from '../common/Log';
 
 const logger = getLogger('wifi');
 
-/** How long a fresh scan gets to land in getScanInfoList(). */
+/** The longest a fresh scan may take to land in getScanInfoList(). */
 const SCAN_SETTLE_MS: number = 3000;
+/** How often the scan list is re-read while waiting for a fresh scan. */
+const SCAN_POLL_MS: number = 150;
 
 function delay(ms: number): Promise<void> {
   return new Promise<void>((resolve: () => void): void => {
     setTimeout(resolve, ms);
   });
+}
+
+/**
+ * What identifies the radios a scan currently lists, so a fresh scan can be
+ * told apart from the stale list. RSSI is part of it because a rescan of an
+ * unchanged neighbourhood still moves the numbers.
+ */
+function scanSignature(list: wifiManager.WifiScanInfo[]): string {
+  const parts: string[] = [];
+  for (const item of list) {
+    parts.push(`${item.bssid}:${item.rssi}`);
+  }
+  parts.sort();
+  return parts.join('|');
 }
 
 /** The message the web app shows when there is no connection. */
@@ -129,9 +145,29 @@ export class WifiScanner {
         return { SSIDs: [], reason: NOT_CONNECTED_MESSAGE };
       }
       if (fresh) {
+        // Remember the stale list first: `scan()` returns as soon as the
+        // request is queued, and the results land later. Polling for a change
+        // beats sleeping a fixed 3s - it returns as soon as the radios move,
+        // and the timeout only bounds the worst case.
+        let before: string = '';
+        try {
+          before = scanSignature(await wifiManager.getScanInfoList());
+        } catch (e) {
+          logger.warn(`getScanInfoList before scan failed: ${e instanceof Error ? e.message : String(e)}`);
+        }
         await WifiScanner.rescan();
-        // the system needs a moment before the new results are in the list
-        await delay(SCAN_SETTLE_MS);
+        const deadline: number = Date.now() + SCAN_SETTLE_MS;
+        while (Date.now() < deadline) {
+          await delay(SCAN_POLL_MS);
+          try {
+            if (scanSignature(await wifiManager.getScanInfoList()) !== before) {
+              break;
+            }
+          } catch (e) {
+            logger.warn(`getScanInfoList poll failed: ${e instanceof Error ? e.message : String(e)}`);
+            break;
+          }
+        }
       }
       const current = await WifiScanner.getWifi();
       const currentBssid: string = current.SSIDs.length > 0 ? current.SSIDs[0].bssid : '';
