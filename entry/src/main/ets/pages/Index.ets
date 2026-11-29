@@ -9,6 +9,7 @@ import { AppShell } from '../components/AppShell';
 import { WifiScanner } from '../wifi/WifiScanner';
 import { iperf3Version } from '../wifi/Iperf';
 import { palette } from '../components/Ui';
+import { initLang, t } from '../common/I18n';
 
 @Entry
 @Component
@@ -17,6 +18,8 @@ struct Index {
   @State private failed: string = '';
   /** The theme switches by rebuilding the shell, so every palette() re-reads it. */
   @StorageLink('dark') dark: boolean = false;
+  /** The language switches the same way, so every t() re-reads it. */
+  @StorageLink('lang') lang: string = 'zh';
 
   aboutToAppear(): void {
     try {
@@ -29,6 +32,9 @@ struct Index {
       AppStore.status.osRelease = deviceInfo.osFullName;
       AppStore.dark = AppStorage.get<boolean>('dark') ?? false;
       AppStore.init(context.resourceManager);
+      // the saved language, before the first frame that shows text
+      initLang(context).catch(() => {
+      });
       this.ready = true;
       WifiScanner.ensurePermissions(context).catch(() => {
         // denied: measurements show the reason
@@ -41,20 +47,24 @@ struct Index {
   build() {
     Stack() {
       if (this.ready) {
-        if (this.dark) {
-          AppShell({ themeEpoch: 1 })
-            .id('shell-dark')
+        // The shell is rebuilt when the language changes: an if-branch is the
+        // only way to make ArkUI throw the subtree away, and only then does
+        // every t() call in every tab run again. Changing .id alone does not
+        // recreate the component, so the header kept its old labels.
+        if (this.lang === 'en') {
+          AppShell({ themeEpoch: this.dark ? 1 : 0 })
+            .id('shell-en')
         } else {
-          AppShell({ themeEpoch: 0 })
-            .id('shell-light')
+          AppShell({ themeEpoch: this.dark ? 1 : 0 })
+            .id('shell-zh')
         }
       } else {
         Column({ space: 8 }) {
-          Text('Wi-Fi Heatmapper')
+          Text(t('Wi-Fi Heatmapper'))
             .fontSize(18)
             .fontWeight(FontWeight.Bold)
             .fontColor(palette().foreground)
-          Text(this.failed !== '' ? this.failed : 'Loading survey')
+          Text(this.failed !== '' ? this.failed : t('Loading survey'))
             .fontSize(14)
             .fontColor(palette().mutedForeground)
         }

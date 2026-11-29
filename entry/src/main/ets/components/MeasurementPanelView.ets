@@ -15,6 +15,7 @@ import {
   palette,
 } from './Ui';
 import { AppIcon as Icon } from './Ui';
+import { t } from '../common/I18n';
 
 /** How long a successful measurement's panel stays up. */
 const DONE_AUTOCLOSE_MS: number = 2500;
@@ -119,12 +120,12 @@ export struct MeasurementPanelView {
 
         if (AppStore.job.state === 'running' || AppStore.job.state === 'saving') {
           Row() {
-            Text('Stay where you are until it finishes.')
+            Text(t('Stay where you are until it finishes.'))
               .fontSize(TEXT_XS)
               .fontColor(palette().mutedForeground)
             Blank()
             AppButton({
-              label: 'Cancel',
+              label: t('Cancel'),
               variant: 'outline',
               small: true,
               onTap: () => {
@@ -153,15 +154,15 @@ export struct MeasurementPanelView {
       return '';
     }
     if (job.state === 'done') {
-      return job.warning !== undefined ? 'Saved without speed' : 'Measurement saved';
+      return job.warning !== undefined ? t('Saved without speed') : t('Measurement saved');
     }
     if (job.state === 'error') {
-      return 'Could not measure';
+      return t('Could not measure');
     }
     if (job.state === 'cancelled') {
-      return 'Cancelled';
+      return t('Cancelled');
     }
-    return job.progress !== null ? job.progress.header : 'Starting';
+    return job.progress !== null ? job.progress.header : t('Starting');
   }
 
   private message(): string {
@@ -178,22 +179,22 @@ export struct MeasurementPanelView {
   @Builder
   private runningBody() {
     Column({ space: 6 }) {
-      this.field('Signal', this.fieldsStrength())
+      this.field(t('Signal'), this.fieldsStrength())
       if (this.mode() === 'signal') {
         Row() {
-          Text('Speed')
+          Text(t('Speed'))
             .fontSize(TEXT_SM)
             .fontColor(palette().mutedForeground)
           Blank()
-          Text('Not measured (signal only)')
+          Text(t('Not measured (signal only)'))
             .fontSize(TEXT_SM)
             .fontColor(palette().mutedForeground)
         }
         .width('100%')
       } else {
-        this.field('Download / upload', this.fieldsTcp())
+        this.field(t('Download / upload'), this.fieldsTcp())
         if (this.fieldsUdp() !== 'Off') {
-          this.field('Fixed rate (UDP)', this.fieldsUdp())
+          this.field(t('Fixed rate (UDP)'), this.fieldsUdp())
         }
       }
     }
@@ -204,13 +205,13 @@ export struct MeasurementPanelView {
   @Builder
   private warningBody() {
     Column({ space: 6 }) {
-      this.field('Signal', this.fieldsStrength())
+      this.field(t('Signal'), this.fieldsStrength())
       if (this.mode() === 'signal') {
-        this.field('Speed', 'Not measured (signal only)')
+        this.field(t('Speed'), t('Not measured (signal only)'))
       } else {
-        this.field('Download / upload', this.fieldsTcp())
+        this.field(t('Download / upload'), this.fieldsTcp())
         if (this.fieldsUdp() !== 'Off') {
-          this.field('Fixed rate (UDP)', this.fieldsUdp())
+          this.field(t('Fixed rate (UDP)'), this.fieldsUdp())
         }
       }
       Text(this.warningText())
@@ -260,7 +261,7 @@ export struct MeasurementPanelView {
   private fieldsTcp(): string {
     const job = AppStore.job;
     if (job === null || job.progress === null || job.progress.fields === undefined) {
-      return '-/- Mbps';
+      return t('-/- Mbps');
     }
     return job.progress.fields.tcp;
   }
@@ -268,7 +269,7 @@ export struct MeasurementPanelView {
   private fieldsUdp(): string {
     const job = AppStore.job;
     if (job === null || job.progress === null || job.progress.fields === undefined) {
-      return 'Off';
+      return t('Off');
     }
     return job.progress.fields.udp;
   }

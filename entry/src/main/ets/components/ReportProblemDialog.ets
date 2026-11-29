@@ -21,6 +21,7 @@ import { AppStatus, MeasurementJobStatus, SurveyDocument, SurveyPoint } from '..
 import { hasSpeedData } from '../model/ServerAddress';
 import { AppButton, AppSwitch, ModalFrame, TEXT_SM, TEXT_XS, palette } from './Ui';
 import { CHECK, COPY, EXTERNAL_LINK } from '../common/Icons';
+import { fill, t } from '../common/I18n';
 
 const logger = getLogger('report');
 
@@ -72,9 +73,9 @@ function isMockMode(): boolean {
 /** The one way this app reads Wi-Fi (`wifiScanner.ts` has several). */
 function wifiMethodName(): string {
   if (isMockMode()) {
-    return 'mock (synthetic readings)';
+    return t('mock (synthetic readings)');
   }
-  return 'the HarmonyOS WLAN API (wifiManager)';
+  return t('the HarmonyOS WLAN API (wifiManager)');
 }
 
 /**
@@ -364,9 +365,9 @@ export struct ReportProblemDialog {
   build() {
     ModalFrame({
       visible: this.visible,
-      title: 'Report a problem',
-      description: 'Wi-Fi works differently on every system and version. ' +
-        'Reports like yours are how we fix it.',
+      title: t('Report a problem'),
+      description: t('Wi-Fi works differently on every system and version. ') +
+        t('Reports like yours are how we fix it.'),
       maxWidth: 672,
       onClose: () => {
         this.onClose();
@@ -376,15 +377,15 @@ export struct ReportProblemDialog {
         this.networkSwitch()
         this.reportSection()
         if (this.tooLong()) {
-          Text('This is too long for a link, so the issue gets a short summary. ' +
-            '“Open GitHub issue” copies everything first: paste it where the issue says ' +
-            `“${PASTE_HINT}”`)
+          Text(t('This is too long for a link, so the issue gets a short summary. ') +
+            t('“Open GitHub issue” copies everything first: paste it where the issue says ') +
+            `“${t(PASTE_HINT)}”`)
             .fontSize(TEXT_XS)
             .fontColor(palette().mutedForeground)
             .wordBreak(WordBreak.BREAK_ALL)
         }
         if (this.copyFailed) {
-          Text('Could not copy. Select the text above and copy it yourself.')
+          Text(t('Could not copy. Select the text above and copy it yourself.'))
             .fontSize(TEXT_XS)
             .fontColor(palette().destructive)
         }
@@ -407,12 +408,12 @@ export struct ReportProblemDialog {
         },
       })
       Column({ space: 2 }) {
-        Text('Include network names and addresses')
+        Text(t('Include network names and addresses'))
           .fontSize(TEXT_SM)
           .fontWeight(FontWeight.Medium)
           .fontColor(palette().foreground)
-        Text('Off: they show as <ssid-1>, <mac-1>, <ip-1>. ' +
-          'Your sudo password is never included.')
+        Text(t('Off: they show as <ssid-1>, <mac-1>, <ip-1>. ') +
+          t('Your sudo password is never included.'))
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
       }
@@ -428,7 +429,7 @@ export struct ReportProblemDialog {
   private reportSection() {
     Column({ space: 6 }) {
       Text() {
-        Span('What will be shared')
+        Span(t('What will be shared'))
         Span(this.sharedDetail())
           .fontColor(palette().mutedForeground)
           .fontWeight(FontWeight.Normal)
@@ -438,10 +439,10 @@ export struct ReportProblemDialog {
       .fontColor(palette().foreground)
       if (this.loadError !== '') {
         Column({ space: 6 }) {
-          Text(`Could not collect the details: ${this.loadError}`)
+          Text(fill(t('Could not collect the details: {error}'), { 'error': this.loadError }))
             .fontSize(TEXT_SM)
             .fontColor(palette().foreground)
-          Text('Try again')
+          Text(t('Try again'))
             .fontSize(TEXT_SM)
             .fontColor(palette().brand)
             .onClick(() => {
@@ -456,7 +457,7 @@ export struct ReportProblemDialog {
         .borderColor(palette().border)
       } else {
         Scroll() {
-          Text(this.report !== null ? this.report.text : 'Collecting details…')
+          Text(this.report !== null ? this.report.text : t('Collecting details…'))
             .fontSize(TEXT_XS)
             .fontFamily('monospace')
             .fontColor(palette().popoverForeground)
@@ -480,12 +481,12 @@ export struct ReportProblemDialog {
   @Builder
   private footer() {
     Column({ space: 12 }) {
-      Text('Opens GitHub in your browser. Nothing is sent until you submit it there.')
+      Text(t('Opens GitHub in your browser. Nothing is sent until you submit it there.'))
         .fontSize(TEXT_XS)
         .fontColor(palette().mutedForeground)
       Row({ space: 8 }) {
         AppButton({
-          label: this.copiedOk ? 'Copied' : 'Copy diagnostics',
+          label: this.copiedOk ? t('Copied') : t('Copy diagnostics'),
           variant: 'outline',
           small: true,
           iconPath: this.copiedOk ? CHECK : COPY,
@@ -495,7 +496,7 @@ export struct ReportProblemDialog {
           },
         })
         AppButton({
-          label: 'Open GitHub issue',
+          label: t('Open GitHub issue'),
           variant: 'default',
           small: true,
           iconPath: EXTERNAL_LINK,

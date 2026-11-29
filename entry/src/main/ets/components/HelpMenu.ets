@@ -14,6 +14,7 @@ import { AppStore } from '../store/AppStore';
 import { RADIUS, RADIUS_SM, withAlpha } from '../common/Theme';
 import { AppIcon, TEXT_SM, palette } from './Ui';
 import { BOOK_OPEN, BUG, SPARKLES } from '../common/Icons';
+import { t } from '../common/I18n';
 
 const SITE: string = 'https://wifi-heatmapper.danielalder.cz';
 /** `diagnostics.ts:14`. */
@@ -101,7 +102,7 @@ export struct HelpMenu {
           })
         Column({ space: 2 }) {
           HelpMenuItem({
-            label: 'Report a problem',
+            label: t('Report a problem'),
             iconPath: BUG,
             brand: true,
             onSelect: () => {
@@ -110,7 +111,7 @@ export struct HelpMenu {
             },
           })
           HelpMenuItem({
-            label: 'Docs',
+            label: t('Docs'),
             iconPath: BOOK_OPEN,
             onSelect: () => {
               this.onClose();
@@ -118,7 +119,7 @@ export struct HelpMenu {
             },
           })
           HelpMenuItem({
-            label: "What's new",
+            label: t('What\'s new'),
             iconPath: SPARKLES,
             onSelect: () => {
               this.onClose();

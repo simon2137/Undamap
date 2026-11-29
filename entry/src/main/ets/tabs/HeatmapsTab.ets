@@ -52,6 +52,8 @@ import {
   scannedNetworks,
 } from '../model/NearbyNetworks';
 import { CHEVRON_DOWN, DOWNLOAD, FLASK_CONICAL, MAXIMIZE_2, X } from '../common/Icons';
+import { fill, t } from '../common/I18n';
+
 
 const METRIC_ORDER: string[] = [
   'signalStrength', 'snr', 'tcpDownload', 'tcpUpload', 'udpDownload', 'udpUpload',
@@ -64,34 +66,34 @@ const PROPERTY_ORDER: string[] = [
 export function metricTitle(metric: string): string {
   switch (metric) {
     case 'signalStrength':
-      return 'Signal strength';
+      return t('Signal strength');
     case 'snr':
-      return 'Signal-to-noise ratio';
+      return t('Signal-to-noise ratio');
     case 'tcpDownload':
-      return 'Download speed';
+      return t('Download speed');
     case 'tcpUpload':
-      return 'Upload speed';
+      return t('Upload speed');
     case 'udpDownload':
-      return 'Fixed-rate download (UDP)';
+      return t('Fixed-rate download (UDP)');
     default:
-      return 'Fixed-rate upload (UDP)';
+      return t('Fixed-rate upload (UDP)');
   }
 }
 
 export function propertyTitle(property: string): string {
   switch (property) {
     case 'bitsPerSecond':
-      return 'Speed (Mbps)';
+      return t('Speed (Mbps)');
     case 'jitterMs':
-      return 'Jitter, delay variation (ms)';
+      return t('Jitter, delay variation (ms)');
     case 'lostPackets':
-      return 'Lost packets';
+      return t('Lost packets');
     case 'retransmits':
-      return 'Resent data (retransmits)';
+      return t('Resent data (retransmits)');
     case 'packetsReceived':
-      return 'Packets received';
+      return t('Packets received');
     default:
-      return 'Signal';
+      return t('Signal');
   }
 }
 
@@ -100,7 +102,7 @@ function propertyNote(property: string): string {
     case 'jitterMs':
     case 'lostPackets':
     case 'packetsReceived':
-      return 'fixed rate';
+      return t('fixed rate');
     case 'retransmits':
       return 'download';
     default:
@@ -138,10 +140,10 @@ export function speedMapTitle(metric: string, property: string): string {
 
 function scaleTitle(property: string): string {
   if (property === 'signalStrength') {
-    return 'Signal strength (%)';
+    return t('Signal strength (%)');
   }
   if (property === 'snr') {
-    return 'Signal-to-noise ratio (dB)';
+    return t('Signal-to-noise ratio (dB)');
   }
   return propertyTitle(property);
 }
@@ -187,7 +189,7 @@ struct ScaleControl {
           .fontColor(palette().foreground)
           .layoutWeight(1)
         AppButton({
-          label: this.fixed ? 'Fixed' : 'Auto',
+          label: this.fixed ? t('Fixed') : t('Auto'),
           small: true,
           variant: this.fixed ? 'default' : 'outline',
           onTap: () => {
@@ -207,7 +209,7 @@ struct ScaleControl {
       if (this.fixed) {
         Row({ space: 8 }) {
           Column({ space: 2 }) {
-            Text('Min')
+            Text(t('Min'))
               .fontSize(TEXT_XS)
               .fontColor(palette().mutedForeground)
             NumberField({
@@ -222,7 +224,7 @@ struct ScaleControl {
           }
           .layoutWeight(1)
           Column({ space: 2 }) {
-            Text('Max')
+            Text(t('Max'))
               .fontSize(TEXT_XS)
               .fontColor(palette().mutedForeground)
             NumberField({
@@ -527,12 +529,12 @@ export struct HeatmapsTab {
 
   private scanMapTitle(split: string): string {
     if (split === 'band') {
-      return 'Per band';
+      return t('Per band');
     }
     if (split === 'accessPoint') {
-      return 'Per access point';
+      return t('Per access point');
     }
-    return 'Best signal';
+    return t('Best signal');
   }
 
   private wantedMaps(): HeatmapSpec[] {
@@ -701,8 +703,13 @@ export struct HeatmapsTab {
         enabled++;
       }
     }
-    const plural: string = total === 1 ? '' : 's';
-    return `${enabled} of ${total} point${plural} used${this.rendering ? ', rendering' : ''}`;
+    const unit: string = total === 1 ? t('point') : t('points');
+    return fill(t('{enabled} of {total} {unit} used{rendering}'), {
+      'enabled': String(enabled),
+      'total': String(total),
+      'unit': unit,
+      'rendering': this.rendering ? t(', rendering') : '',
+    });
   }
 
   private anyIperfSelected(): boolean {
@@ -784,14 +791,14 @@ export struct HeatmapsTab {
 
       Column({ space: 16 }) {
         Column() {
-          Text('Heat maps')
+          Text(t('Heat maps'))
             .fontSize(TEXT_LG)
             // The web title is `text-lg font-semibold` (28px line box) and the
             // paragraph `text-sm` (20px), stacked with no gap.
             .lineHeight(28)
             .fontWeight(FontWeight.Medium)
             .fontColor(palette().foreground)
-          Text('Adjust the radius until the spots grow together, then download the maps you need.')
+          Text(t('Adjust the radius until the spots grow together, then download the maps you need.'))
             .fontSize(TEXT_SM)
             .lineHeight(20)
             .fontColor(palette().mutedForeground)
@@ -812,7 +819,7 @@ export struct HeatmapsTab {
               }
               this.colourScalesBlock()
               AppButton({
-                label: 'Colours and opacity',
+                label: t('Colours and opacity'),
                 variant: 'outline',
                 small: true,
                 iconPath: FLASK_CONICAL,
@@ -831,7 +838,7 @@ export struct HeatmapsTab {
                       this.scheduleRender();
                     },
                   })
-                  Text(this.asPercentage ? 'Signal legend in percent' : 'Signal legend in dBm')
+                  Text(this.asPercentage ? t('Signal legend in percent') : t('Signal legend in dBm'))
                     .fontSize(TEXT_SM)
                     .fontColor(palette().foreground)
                 }
@@ -864,8 +871,8 @@ export struct HeatmapsTab {
 
       ModalFrame({
         visible: this.showLook,
-        title: 'Heat map colours',
-        description: 'Green is good. The signal scale runs from 0% (no signal, -100 dBm) to 100% (-40 dBm). Speed maps use the same colours across their own range, or a fixed one set under Colour scales.',
+        title: t('Heat map colours'),
+        description: t('Green is good. The signal scale runs from 0% (no signal, -100 dBm) to 100% (-40 dBm). Speed maps use the same colours across their own range, or a fixed one set under Colour scales.'),
         maxWidth: 576,
         onClose: () => {
           this.showLook = false;
@@ -873,7 +880,7 @@ export struct HeatmapsTab {
         },
       }) {
         Column({ space: 16 }) {
-          FormRow({ label: 'Colour stops' }) {
+          FormRow({ label: t('Colour stops') }) {
             GradientEditor({
               gradient: this.doc() !== null ? (this.doc() as SurveyDocument).gradient : {},
               onChange: (gradient: Record<string, string>) => {
@@ -884,8 +891,8 @@ export struct HeatmapsTab {
           }
           Row({ space: 16 }) {
             FormRow({
-              label: 'Opacity at strongest',
-              help: 'How much the heat map covers the floor plan where the signal is strongest. 0 is invisible, 1 is solid.',
+              label: t('Opacity at strongest'),
+              help: t('How much the heat map covers the floor plan where the signal is strongest. 0 is invisible, 1 is solid.'),
             }) {
               NumberField({
                 value: this.doc() !== null ? (this.doc() as SurveyDocument).maxOpacity : 0.7,
@@ -898,7 +905,7 @@ export struct HeatmapsTab {
                 },
               })
             }
-            FormRow({ label: 'Opacity at weakest', help: 'Opacity where the signal is weakest.' }) {
+            FormRow({ label: t('Opacity at weakest'), help: t('Opacity where the signal is weakest.') }) {
               NumberField({
                 value: this.doc() !== null ? (this.doc() as SurveyDocument).minOpacity : 0.2,
                 min: 0,
@@ -933,16 +940,16 @@ export struct HeatmapsTab {
     // comes from the heading's own `mb-1.5`, which SectionTitle already
     // carries. A Column space here added 2px between every row.
     Column() {
-      SectionTitle({ title: 'Show' })
+      SectionTitle({ title: t('Show') })
       CheckboxRow({
-        label: 'Signal strength',
+        label: t('Signal strength'),
         checked: this.selectedMetrics.indexOf('signalStrength') !== -1,
         onToggle: () => {
           this.toggleMetric('signalStrength');
         },
       })
       CheckboxRow({
-        label: 'Signal-to-noise ratio',
+        label: t('Signal-to-noise ratio'),
         checked: this.selectedMetrics.indexOf('snr') !== -1,
         disabled: !this.hasNoise(),
         onToggle: () => {
@@ -950,13 +957,13 @@ export struct HeatmapsTab {
         },
       })
       if (!this.hasNoise() && this.pointCount() > 0) {
-        Text('Signal-to-noise ratio needs noise readings. macOS and some Linux Wi-Fi drivers report them; Windows does not.')
+        Text(t('Signal-to-noise ratio needs noise readings. macOS and some Linux Wi-Fi drivers report them; Windows does not.'))
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
           .margin({ top: 4 })
       }
       if (this.hasSpeed()) {
-        Text('Speed')
+        Text(t('Speed'))
           .fontSize(TEXT_XS)
           .fontWeight(FontWeight.Medium)
           .fontColor(palette().mutedForeground)
@@ -992,11 +999,11 @@ export struct HeatmapsTab {
       } else if (this.pointCount() > 0) {
         Text() {
           if (this.doc() !== null && (this.doc() as SurveyDocument).measureSpeed) {
-            Span('Speed maps appear once a point has a speed reading. None has one yet: check the speed setup in ')
+            Span(t('Speed maps appear once a point has a speed reading. None has one yet: check the speed setup in '))
           } else {
-            Span('This survey measures signal only. To add speed maps, choose Signal and speed in ')
+            Span(t('This survey measures signal only. To add speed maps, choose Signal and speed in '))
           }
-          Span('Settings')
+          Span(t('Settings'))
             .fontColor(palette().brand)
           Span('.')
         }
@@ -1009,7 +1016,7 @@ export struct HeatmapsTab {
       }
       if (this.anyScans()) {
         CheckboxRow({
-          label: 'Scanned signal',
+          label: t('Scanned signal'),
           checked: this.showScanned,
           onToggle: () => {
             this.showScanned = !this.showScanned;
@@ -1025,7 +1032,7 @@ export struct HeatmapsTab {
   @Builder
   private propertyBlock() {
     Column({ space: 2 }) {
-      SectionTitle({ title: 'Speed detail' })
+      SectionTitle({ title: t('Speed detail') })
       CheckboxRow({
         label: propertyTitle('bitsPerSecond'),
         checked: this.selectedProperties.indexOf('bitsPerSecond') !== -1,
@@ -1074,7 +1081,7 @@ export struct HeatmapsTab {
   private colourScalesBlock() {
     Column({ space: 8 }) {
       Row() {
-        Text('Colour scales')
+        Text(t('Colour scales'))
           .fontSize(TEXT_SM)
           // The web heading is an h3 with `text-sm`: a 20px line box.
           .lineHeight(20)
@@ -1151,7 +1158,7 @@ export struct HeatmapsTab {
     // Column space here inserted another 8px after the heading and pushed
     // everything below it down.
     Column() {
-      SectionTitle({ title: 'Labels' })
+      SectionTitle({ title: t('Labels') })
       Row({ space: 10 }) {
         AppSwitch({
           checked: this.doc() !== null ? (this.doc() as SurveyDocument).showPointValues : false,
@@ -1161,13 +1168,13 @@ export struct HeatmapsTab {
             this.scheduleRender();
           },
         })
-        Text('Show readings at points')
+        Text(t('Show readings at points'))
           .fontSize(TEXT_SM)
           .fontColor(palette().foreground)
       }
       .width('100%')
 
-      Text('Put each measurement\'s value on its spot, on the colour of its dot on the floor plan.')
+      Text(t('Put each measurement\'s value on its spot, on the colour of its dot on the floor plan.'))
         .fontSize(TEXT_XS)
         // the web paragraph is `mt-1 text-xs`
         .margin({ top: 4 })
@@ -1176,7 +1183,7 @@ export struct HeatmapsTab {
       if (this.doc() !== null && (this.doc() as SurveyDocument).showPointValues) {
         Column({ space: 12 }) {
           SliderRow({
-            label: 'Text size',
+            label: t('Text size'),
             readout: `${this.doc() !== null ? (this.doc() as SurveyDocument).pointValueScale : 75}%`,
             value: this.doc() !== null ? (this.doc() as SurveyDocument).pointValueScale : 75,
             min: 40,
@@ -1188,7 +1195,7 @@ export struct HeatmapsTab {
             },
           })
           SliderRow({
-            label: 'Background opacity',
+            label: t('Background opacity'),
             readout: `${Math.round((this.doc() !== null ? (this.doc() as SurveyDocument).pointValueOpacity : 0.5) * 100)}%`,
             value: this.doc() !== null ? (this.doc() as SurveyDocument).pointValueOpacity : 0.5,
             min: 0,
@@ -1200,7 +1207,7 @@ export struct HeatmapsTab {
             },
           })
           Row({ space: 8 }) {
-            Text('Text colour')
+            Text(t('Text colour'))
               .fontSize(TEXT_SM)
               .fontColor(palette().foreground)
               .layoutWeight(1)
@@ -1243,12 +1250,12 @@ export struct HeatmapsTab {
   @Builder
   private scannedBlock() {
     Column({ space: 6 }) {
-      SectionTitle({ title: 'Scanned signal' })
-      Text('What every access point reaches, not only the one this computer was connected to.')
+      SectionTitle({ title: t('Scanned signal') })
+      Text(t('What every access point reaches, not only the one this computer was connected to.'))
         .fontSize(TEXT_XS)
         .fontColor(palette().mutedForeground)
 
-      Text('Network')
+      Text(t('Network'))
         .fontSize(TEXT_XS)
         .fontColor(palette().mutedForeground)
         .margin({ top: 4 })
@@ -1328,12 +1335,12 @@ export struct HeatmapsTab {
   private radiusBlock() {
     Column({ space: 6 }) {
       Row({ space: 6 }) {
-        Text('Radius')
+        Text(t('Radius'))
           .fontSize(TEXT_SM)
           .fontWeight(FontWeight.Medium)
           .fontColor(palette().foreground)
         HelpDot({
-          help: 'How far each measurement reaches. Increase it until neighbouring spots merge into one surface; decrease it to see more detail. The automatic value is based on how spread out your points are.',
+          help: t('How far each measurement reaches. Increase it until neighbouring spots merge into one surface; decrease it to see more detail. The automatic value is based on how spread out your points are.'),
         })
         Blank()
         Text(this.radiusReadout())
@@ -1366,7 +1373,7 @@ export struct HeatmapsTab {
         })
 
       if (this.doc() !== null && (this.doc() as SurveyDocument).radiusDivider !== null) {
-        Text('Back to automatic')
+        Text(t('Back to automatic'))
           .fontSize(TEXT_XS)
           .fontColor(palette().brand)
           .onClick(() => {
@@ -1385,8 +1392,8 @@ export struct HeatmapsTab {
     Column({ space: 16 }) {
       if (this.rev >= 0 && this.pointCount() === 0) {
         EmptyTile({
-          title: 'No measurements yet',
-          body: 'Take a few measurements on the Floor plan tab and the heat maps appear here.',
+          title: t('No measurements yet'),
+          body: t('Take a few measurements on the Floor plan tab and the heat maps appear here.'),
         })
       } else if (this.rendered.length === 0) {
         Column({ space: 6 }) {
@@ -1532,7 +1539,7 @@ export struct HeatmapsTab {
         })
           .margin(12)
       } else {
-        Text('No image to show.')
+        Text(t('No image to show.'))
           .fontSize(TEXT_SM)
           .fontColor(palette().mutedForeground)
           .width('100%')

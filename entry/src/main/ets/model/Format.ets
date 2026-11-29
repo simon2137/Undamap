@@ -3,7 +3,6 @@
  * access point name matching. Ported from src/lib/utils.ts, point-label.ts,
  * access-points.ts and apName.ts.
  */
-import { i18n } from '@kit.LocalizationKit';
 import { AccessPoint, ApMapping, WifiResults } from './Types';
 
 export function toMbps(value: number): string {
@@ -300,10 +299,14 @@ export function formatDateTime(timestamp: number): string {
   return `${d.getFullYear()}/${month}/${day} ${hours}:${minutes}:${seconds}`;
 }
 
-/** The system locale, so the survey bar's date matches the rest of the UI. */
-function systemLocale(): string {
-  const locale: string = i18n.System.getSystemLocale();
-  return locale !== '' ? locale : 'en-US';
+/**
+ * The locale the dates are written in: the interface language, not the
+ * device's. The app's own language decides, so choosing English in Settings
+ * also gives "Oct 25, 18:12" on a Chinese device (and the other way round).
+ */
+function uiLocale(): string {
+  const lang: string = AppStorage.get<string>('lang') ?? 'zh';
+  return lang === 'en' ? 'en-US' : 'zh-CN';
 }
 
 /**
@@ -318,7 +321,7 @@ export function measuredAt(timestamp: number): string {
   }
   const d: Date = new Date(timestamp);
   const now: Date = new Date();
-  const locale: string = systemLocale();
+  const locale: string = uiLocale();
   const timeOptions: Intl.DateTimeFormatOptions = {
     hour: '2-digit',
     minute: '2-digit',

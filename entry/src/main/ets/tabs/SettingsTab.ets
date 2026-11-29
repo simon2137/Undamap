@@ -11,7 +11,7 @@
  */
 import { common } from '@kit.AbilityKit';
 import { sanitizeFilename } from '../model/Schema';
-import { RADIUS_SM } from '../common/Theme';
+import { RADIUS_MD, withAlpha } from '../common/Theme';
 import {
   AppButton,
   AppDivider,
@@ -29,6 +29,7 @@ import { ApNamesSection } from './ApNamesSection';
 import { UsageCountsSection } from './UsageCountsSection';
 import { exportSurveyJson } from './ExportActions';
 import { COPY, DOWNLOAD, TRASH_2 } from '../common/Icons';
+import { Lang, currentLang, fill, setLang, t } from '../common/I18n';
 
 const MONO_FONT: string = 'monospace';
 
@@ -48,6 +49,8 @@ export struct SettingsTab {
   @Prop theme: number = 0;
 
   @StorageLink('rev') rev: number = 0;
+  /** the interface language: changing it rebuilds the shell */
+  @StorageLink('lang') lang: string = 'zh';
 
   @State private copyOpen: boolean = false;
   @State private deleteOpen: boolean = false;
@@ -62,6 +65,7 @@ export struct SettingsTab {
       Column({ space: 0 }) {
         this.measurementSection()
         this.surveySection()
+        this.languageSection()
         this.advancedHeading()
         ApNamesSection()
         UsageCountsSection()
@@ -90,12 +94,12 @@ export struct SettingsTab {
   @Builder
   measurementSection() {
     FormSection({
-      title: 'Measurement',
-      description: MEASUREMENT_DESCRIPTION,
+      title: t('Measurement'),
+      description: t(MEASUREMENT_DESCRIPTION),
       first: true,
     }) {
       if (this.speedSettingsFrom() !== '') {
-        Text(`Speed settings copied from ${this.speedSettingsFrom()}.`)
+        Text(fill(t('Speed settings copied from {name}.'), { 'name': this.speedSettingsFrom() }))
           .fontSize(TEXT_SM)
           .fontColor(palette().mutedForeground)
           .width('100%')
@@ -109,15 +113,15 @@ export struct SettingsTab {
   @Builder
   surveySection() {
     FormSection({
-      title: 'This survey',
-      description: SURVEY_DESCRIPTION,
+      title: t('This survey'),
+      description: t(SURVEY_DESCRIPTION),
     }) {
       // row 1: the survey file
       Column({ space: 6 }) {
-        FormRow({ label: 'Survey file'}) {
+        FormRow({ label: t('Survey file')}) {
           this.surveyFileField()
         }
-        Text(SURVEY_FILE_HINT)
+        Text(t(SURVEY_FILE_HINT))
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
       }
@@ -126,17 +130,17 @@ export struct SettingsTab {
 
       // row 2: settings from another survey
       FormRow({
-        label: 'Settings from another survey',
-        help: COPY_HELP}) {
+        label: t('Settings from another survey'),
+        help: t(COPY_HELP)}) {
         this.copySettingsField()
       }
 
       // row 3: delete
       Column({ space: 6 }) {
-        FormRow({ label: 'Delete'}) {
+        FormRow({ label: t('Delete')}) {
           this.deleteField()
         }
-        Text(DELETE_HINT)
+        Text(t(DELETE_HINT))
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
       }
@@ -158,7 +162,7 @@ export struct SettingsTab {
         .maxLines(2)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
       AppButton({
-        label: 'Download',
+        label: t('Download'),
         variant: 'outline',
         small: true,
         iconPath: DOWNLOAD,
@@ -175,7 +179,7 @@ export struct SettingsTab {
   copySettingsField() {
     Row() {
       AppButton({
-        label: 'Copy settings from…',
+        label: t('Copy settings from…'),
         variant: 'outline',
         small: true,
         iconPath: COPY,
@@ -191,7 +195,7 @@ export struct SettingsTab {
   deleteField() {
     Row() {
       AppButton({
-        label: 'Delete this floor plan',
+        label: t('Delete this floor plan'),
         // the web's DeleteFloorplanButton is variant="outline" size="sm"; only
         // the confirmation dialog's own button is destructive
         variant: 'outline',
@@ -205,11 +209,87 @@ export struct SettingsTab {
     .width('100%')
   }
 
+  /* ---------- language ---------- */
+
+  @Builder
+  languageSection() {
+    FormSection({
+      title: t('Language'),
+      description: t('The language of this app. Simplified Chinese is the default.'),
+    }) {
+      Column({ space: 8 }) {
+        this.languageOption('zh', '简体中文', 'Simplified Chinese')
+        this.languageOption('en', 'English', 'English')
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+    }
+  }
+
+  @Builder
+  languageOption(code: string, nativeName: string, englishName: string) {
+    Row({ space: 12 }) {
+      Stack() {
+        Circle()
+          .width(16)
+          .height(16)
+          .fill(this.isLang(code) ? palette().brand : '#00000000')
+          .stroke(this.isLang(code) ? palette().brand : palette().input)
+          .strokeWidth(1)
+        if (this.isLang(code)) {
+          Circle()
+            .width(6)
+            .height(6)
+            .fill('#FFFFFF')
+        }
+      }
+      .width(16)
+      .height(16)
+
+      Column({ space: 2 }) {
+        Text(nativeName)
+          .fontSize(TEXT_SM)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(palette().foreground)
+        if (nativeName !== englishName) {
+          Text(t(englishName))
+            .fontSize(TEXT_XS)
+            .fontColor(palette().mutedForeground)
+        }
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+    .constraintSize({ maxWidth: 384 })
+    .padding(12)
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(this.isLang(code) ? withAlpha(palette().brandSoft, 0.6) : palette().surface)
+    .borderRadius(RADIUS_MD)
+    .borderWidth(1)
+    .borderColor(this.isLang(code) ? palette().brand : palette().border)
+    .onClick(() => {
+      this.chooseLang(code);
+    })
+  }
+
+  private isLang(code: string): boolean {
+    return this.lang === code;
+  }
+
+  private chooseLang(code: string): void {
+    const next: Lang = code === 'en' ? 'en' : 'zh';
+    if (next === currentLang()) {
+      return;
+    }
+    setLang(next);
+  }
+
   /* ---------- the Advanced heading ---------- */
   @Builder
   advancedHeading() {
     Column({ space: 0 }) {
-      Text('Advanced')
+      Text(t('Advanced'))
         .fontSize(TEXT_SM)
         .fontWeight(FontWeight.Medium)
         .fontColor(palette().mutedForeground)
@@ -229,9 +309,9 @@ export struct SettingsTab {
   deleteDialog() {
     ConfirmDialog({
       visible: this.deleteOpen,
-      title: `Delete "${this.floorplan()}"?`,
+      title: fill(t('Delete "{name}"?'), { 'name': this.floorplan() }),
       body: this.deleteDescription(),
-      confirmLabel: 'Delete floor plan',
+      confirmLabel: t('Delete floor plan'),
       destructive: true,
       onConfirm: () => {
         this.confirmDelete();
@@ -279,10 +359,13 @@ export struct SettingsTab {
     const doc = AppStore.doc;
     const count: number = doc !== null ? doc.surveyPoints.length : 0;
     if (count > 0) {
-      const points: string = count === 1 ? 'point' : 'points';
-      return `This removes the image and its ${count} survey ${points}. This cannot be undone.`;
+      const points: string = count === 1 ? t('point') : t('points');
+      return fill(t('This removes the image and its {count} survey {points}. This cannot be undone.'), {
+        'count': String(count),
+        'points': points,
+      });
     }
-    return 'This removes the image and its (empty) survey file.';
+    return t('This removes the image and its (empty) survey file.');
   }
 
   /* ---------- actions ---------- */

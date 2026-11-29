@@ -9,6 +9,7 @@
  * their descriptions).
  */
 import { AppButton, ModalFrame } from './Ui';
+import { t } from '../common/I18n';
 
 @Component
 export struct ConfirmDialog {
@@ -34,7 +35,7 @@ export struct ConfirmDialog {
     }) {
       Row({ space: 8 }) {
         AppButton({
-          label: 'Cancel',
+          label: t('Cancel'),
           variant: 'outline',
           small: true,
           onTap: () => {

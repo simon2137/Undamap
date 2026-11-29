@@ -10,6 +10,7 @@
  */
 import { AppIcon, AppSwitch, palette, FormSection, TEXT_SM, TEXT_XS } from '../components/Ui';
 import { CHEVRON_DOWN } from '../common/Icons';
+import { t } from '../common/I18n';
 
 const DESCRIPTION: string =
   'Anonymous counts of installs, app starts and measurements. Never network names, addresses or results.';
@@ -27,8 +28,8 @@ export struct UsageCountsSection {
 
   build() {
     FormSection({
-      title: 'Usage counts',
-      description: DESCRIPTION,
+      title: t('Usage counts'),
+      description: t(DESCRIPTION),
       last: true,
     }) {
       Column({ space: 20 }) {
@@ -45,7 +46,7 @@ export struct UsageCountsSection {
             },
           })
           Column({ space: 2 }) {
-            Text('Send anonymous usage counts')
+            Text(t('Send anonymous usage counts'))
               .fontSize(TEXT_SM)
               .fontWeight(FontWeight.Medium)
               .fontColor(palette().foreground)
@@ -62,14 +63,14 @@ export struct UsageCountsSection {
         .width('100%')
         .alignItems(VerticalAlign.Top)
 
-        Text('Nothing sent from this computer yet.')
+        Text(t('Nothing sent from this computer yet.'))
           .fontSize(TEXT_SM)
           .fontColor(palette().mutedForeground)
           .width('100%')
 
         Column({ space: 8 }) {
           Row() {
-            Text('Why')
+            Text(t('Why'))
               .fontSize(TEXT_SM)
               .fontWeight(FontWeight.Medium)
               .fontColor(palette().foreground)
@@ -84,7 +85,7 @@ export struct UsageCountsSection {
             this.whyOpen = !this.whyOpen;
           })
           if (this.whyOpen) {
-            Text(WHY)
+            Text(t(WHY))
               .fontSize(TEXT_SM)
               .lineHeight(22)
               .fontColor(palette().mutedForeground)
@@ -101,8 +102,8 @@ export struct UsageCountsSection {
 
   private statusText(): string {
     if (this.usageCountsEnabled) {
-      return 'On. Saved for this computer, not in your surveys.';
+      return t('On. Saved for this computer, not in your surveys.');
     }
-    return 'Off: you turned it off here.';
+    return t('Off: you turned it off here.');
   }
 }

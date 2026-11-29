@@ -67,6 +67,7 @@ import { Measurement } from '../wifi/Measurement';
 import { MeasurementPanelView } from '../components/MeasurementPanelView';
 import { POINT_LABEL_MAX } from '../model/Defaults';
 import { getLogger } from '../common/Log';
+import { t } from '../common/I18n';
 
 const logger = getLogger('floorplan');
 
@@ -113,11 +114,11 @@ export function accessPointIconPaths(icon: AccessPointIcon | undefined): string[
 export function accessPointIconLabel(icon: AccessPointIcon | undefined): string {
   switch (icon) {
     case 'wifi':
-      return 'Mesh node or extender';
+      return t('Mesh node or extender');
     case 'tower':
-      return 'Outdoor access point';
+      return t('Outdoor access point');
     default:
-      return 'Router';
+      return t('Router');
   }
 }
 
@@ -693,11 +694,11 @@ export struct FloorplanTab {
       Column({ space: 16 }) {
         Row() {
           Column({ space: 2 }) {
-            Text('Floor plan')
+            Text(t('Floor plan'))
               .fontSize(TEXT_LG)
               .fontWeight(FontWeight.Medium)
               .fontColor(palette().foreground)
-            Text('Stand where you want to measure, then click that spot on the plan. Click a dot to see its details. Drag to move around a zoomed plan.')
+            Text(t('Stand where you want to measure, then click that spot on the plan. Click a dot to see its details. Drag to move around a zoomed plan.'))
               .fontSize(TEXT_SM)
               .fontColor(palette().mutedForeground)
           }
@@ -706,7 +707,7 @@ export struct FloorplanTab {
           Row({ space: 8 }) {
             if (AppStore.status.mockMode) {
               AppButton({
-                label: 'Add sample points',
+                label: t('Add sample points'),
                 variant: 'outline',
                 small: true,
                 iconPath: FLASK_CONICAL,
@@ -717,7 +718,7 @@ export struct FloorplanTab {
               })
             }
             AppButton({
-              label: this.placing ? 'Cancel' : 'Add access point',
+              label: this.placing ? t('Cancel') : t('Add access point'),
               variant: this.placing ? 'default' : 'outline',
               small: true,
               iconPath: ROUTER,
@@ -764,7 +765,7 @@ export struct FloorplanTab {
 
           if (!this.imageReady) {
             Column() {
-              Text('Loading floor plan')
+              Text(t('Loading floor plan'))
                 .fontSize(TEXT_SM)
                 .fontColor(palette().mutedForeground)
             }
@@ -911,7 +912,7 @@ export struct FloorplanTab {
               this.detailsOverlay()
 
               if (this.placing) {
-                this.hintPill('Click where the access point is. Esc cancels.')
+                this.hintPill(t('Click where the access point is. Esc cancels.'))
               } else if (!Measurement.running && this.pointCount() < ENOUGH_POINTS) {
                 this.nextStepHint()
               }
@@ -981,12 +982,12 @@ export struct FloorplanTab {
     Row({ space: 4 }) {
       if (this.pointCount() === 0) {
         AppIcon({ path: MOUSE_POINTER_CLICK, iconSize: 16, color: palette().brand })
-        Text('Click where you are standing to take the first measurement')
+        Text(t('Click where you are standing to take the first measurement'))
           .fontSize(TEXT_SM)
           .fontColor(palette().foreground)
       } else if (this.pointCount() < 3) {
         AppIcon({ path: FOOTPRINTS, iconSize: 16, color: palette().brand })
-        Text('Now walk to another room and click where you are')
+        Text(t('Now walk to another room and click where you are'))
           .fontSize(TEXT_SM)
           .fontColor(palette().foreground)
       } else {
@@ -994,7 +995,7 @@ export struct FloorplanTab {
         Text(`${this.pointCount()} spots so far. A dozen or so, spread over the plan, make a good map.`)
           .fontSize(TEXT_SM)
           .fontColor(palette().foreground)
-        Text('See the heat map')
+        Text(t('See the heat map'))
           .fontSize(TEXT_SM)
           .fontColor(palette().brand)
           .fontWeight(FontWeight.Medium)
@@ -1085,27 +1086,27 @@ export struct FloorplanTab {
       .border({ width: { bottom: 1 }, color: palette().border })
 
       Column({ space: 3 }) {
-        this.detailRow('Signal', `${point.wifiData.signalStrength}% (${point.wifiData.rssi} dBm)`)
-        this.detailRow('Noise', validNoise(point.wifiData.noise) !== null
+        this.detailRow(t('Signal'), `${point.wifiData.signalStrength}% (${point.wifiData.rssi} dBm)`)
+        this.detailRow(t('Noise'), validNoise(point.wifiData.noise) !== null
           ? `${validNoise(point.wifiData.noise)} dBm` : '—')
-        this.detailRow('Signal-to-noise', snrOf(point.wifiData) !== null
+        this.detailRow(t('Signal-to-noise'), snrOf(point.wifiData) !== null
           ? `${snrOf(point.wifiData)} dB` : '—')
-        this.detailRow('Network', point.wifiData.ssid !== '' ? point.wifiData.ssid : 'not available')
-        this.detailRow('Access point', this.apNameOf(point))
-        this.detailRow('Channel', point.wifiData.channel
-          ? `${point.wifiData.channel} (${point.wifiData.band} GHz)` : 'not available')
+        this.detailRow(t('Network'), point.wifiData.ssid !== '' ? point.wifiData.ssid : t('not available'))
+        this.detailRow(t('Access point'), this.apNameOf(point))
+        this.detailRow(t('Channel'), point.wifiData.channel
+          ? `${point.wifiData.channel} (${point.wifiData.band} GHz)` : t('not available'))
         if (hasSpeed(point)) {
-          this.detailRow('Download / upload',
+          this.detailRow(t('Download / upload'),
             `${mbpsOf(point.iperfData.tcpDownload)} / ${mbpsOf(point.iperfData.tcpUpload)} Mbps`)
         }
         if (point.iperfData.udpDownload !== null || point.iperfData.udpUpload !== null) {
-          this.detailRow('Fixed rate (UDP)',
+          this.detailRow(t('Fixed rate (UDP)'),
             `${mbpsOf(point.iperfData.udpDownload)} / ${mbpsOf(point.iperfData.udpUpload)} Mbps`)
         }
         if (!hasSpeed(point)) {
-          this.detailRow('Speed', 'not measured')
+          this.detailRow(t('Speed'), t('not measured'))
         }
-        this.detailRow('Measured', formatDateTime(point.timestamp))
+        this.detailRow(t('Measured'), formatDateTime(point.timestamp))
       }
       .width('100%')
       .padding({ left: 12, right: 12, top: 8, bottom: 8 })
@@ -1170,13 +1171,13 @@ export struct FloorplanTab {
               AppStore.setPointEnabled(point.id, value);
             },
           })
-          Text(point.isEnabled ? 'Used in heat maps' : 'Ignored')
+          Text(point.isEnabled ? t('Used in heat maps') : t('Ignored'))
             .fontSize(TEXT_XS)
             .fontColor(palette().foreground)
         }
         Blank()
         AppButton({
-          label: 'Delete',
+          label: t('Delete'),
           variant: 'ghost',
           small: true,
           iconPath: TRASH_2,
@@ -1204,7 +1205,7 @@ export struct FloorplanTab {
     Column() {
       Row({ space: 8 }) {
         AppIcon({ path: ROUTER, iconSize: 16, color: palette().foreground })
-        Text('Access point')
+        Text(t('Access point'))
           .fontSize(TEXT_SM)
           .fontWeight(FontWeight.Medium)
           .fontColor(palette().foreground)
@@ -1224,12 +1225,12 @@ export struct FloorplanTab {
       .border({ width: { bottom: 1 }, color: palette().border })
 
       Column({ space: 8 }) {
-        Text('Name')
+        Text(t('Name'))
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
         AppInput({
           text: this.apNameDraft,
-          placeholder: 'Access point',
+          placeholder: t('Access point'),
           onChanged: (value: string) => {
             this.apNameDraft = value;
             this.scheduleApSave(ap);
@@ -1238,7 +1239,7 @@ export struct FloorplanTab {
             this.flushApSave(ap);
           },
         })
-        Text('Icon')
+        Text(t('Icon'))
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
         Row({ space: 4 }) {
@@ -1259,10 +1260,10 @@ export struct FloorplanTab {
           }, (name: string) => name)
         }
         .width('100%')
-        Text('Note')
+        Text(t('Note'))
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
-        TextArea({ text: this.apNoteDraft, placeholder: 'Model, height, which way the antennas point' })
+        TextArea({ text: this.apNoteDraft, placeholder: t('Model, height, which way the antennas point') })
           .id(AP_NOTE_ID)
           .focusable(true)
           .height(72)
@@ -1284,7 +1285,7 @@ export struct FloorplanTab {
         Text(`x ${this.apX}, y ${this.apY}`)
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
-        Text('Drag the marker to move it. It does not change the heat maps.')
+        Text(t('Drag the marker to move it. It does not change the heat maps.'))
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
       }
@@ -1295,7 +1296,7 @@ export struct FloorplanTab {
       Row() {
         Blank()
         AppButton({
-          label: 'Delete',
+          label: t('Delete'),
           variant: 'ghost',
           small: true,
           iconPath: TRASH_2,
@@ -1355,7 +1356,7 @@ export struct FloorplanTab {
     if (point.wifiData.bssid !== '') {
       return formatMacAddress(point.wifiData.bssid);
     }
-    return 'not available';
+    return t('not available');
   }
 
   private popupPosition(imageX: number, imageY: number): Position {
@@ -1487,7 +1488,7 @@ export struct FloorplanTab {
         Row({ space: 8 }) {
           Blank()
           AppButton({
-            label: 'Cancel',
+            label: t('Cancel'),
             variant: 'outline',
             small: true,
             onTap: () => {
@@ -1496,7 +1497,7 @@ export struct FloorplanTab {
             },
           })
           AppButton({
-            label: this.confirmDeletePoint ? 'Delete point' : 'Delete',
+            label: this.confirmDeletePoint ? t('Delete point') : t('Delete'),
             variant: 'destructive',
             small: true,
             onTap: () => {
@@ -1515,14 +1516,14 @@ export struct FloorplanTab {
       const point: SurveyPoint | null = this.selectedPoint();
       return `Delete ${point !== null ? pointName(point.id, point.label) : 'this point'}?`;
     }
-    return 'Delete this access point?';
+    return t('Delete this access point?');
   }
 
   private confirmBody(): string {
     if (this.confirmDeletePoint) {
-      return 'The measurement is removed from this survey. This cannot be undone.';
+      return t('The measurement is removed from this survey. This cannot be undone.');
     }
-    return 'The marker is removed from the plan. This cannot be undone.';
+    return t('The marker is removed from the plan. This cannot be undone.');
   }
 
   private doDelete(): void {

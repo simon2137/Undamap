@@ -13,6 +13,7 @@ import { formatApPattern, isValidApPattern, normalizeMacAddress } from '../model
 import { AppStore } from '../store/AppStore';
 import { RADIUS_MD } from '../common/Theme';
 import { PLUS, TRASH_2 } from '../common/Icons';
+import { t } from '../common/I18n';
 import {
   AppButton,
   IconButton,
@@ -47,19 +48,19 @@ export struct ApNamesSection {
 
   build() {
     FormSection({
-      title: 'Access point names',
-      description: DESCRIPTION,
+      title: t('Access point names'),
+      description: t(DESCRIPTION),
     }) {
       Column({ space: 8 }) {
         if (this.rev >= 0 && this.names.length === 0) {
-          Text('No access points named yet.')
+          Text(t('No access points named yet.'))
             .fontSize(TEXT_SM)
             .fontColor(palette().mutedForeground)
         }
         ForEach(this.macs, (mac: string, index: number) => {
           Column({ space: 4 }) {
             Row({ space: 8 }) {
-              TextInput({ text: this.names[index], placeholder: 'Living room AP' })
+              TextInput({ text: this.names[index], placeholder: t('Living room AP') })
                 .height(36)
                 .layoutWeight(1)
                 .fontSize(TEXT_SM)
@@ -76,7 +77,7 @@ export struct ApNamesSection {
                 .onBlur(() => {
                   this.commit();
                 })
-              TextInput({ text: this.macs[index], placeholder: '9E:05:D6:96:E8:30' })
+              TextInput({ text: this.macs[index], placeholder: t('9E:05:D6:96:E8:30') })
                 .height(36)
                 .layoutWeight(1)
                 .fontSize(TEXT_XS)
@@ -116,13 +117,13 @@ export struct ApNamesSection {
           .alignItems(HorizontalAlign.Start)
         }, (mac: string, index: number) => `${index}`)
 
-        Text(HELPER)
+        Text(t(HELPER))
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
           .margin({ top: 4 })
 
         AppButton({
-          label: 'Add access point',
+          label: t('Add access point'),
           variant: 'outline',
           small: true,
           iconPath: PLUS,
@@ -225,7 +226,7 @@ export struct ApNamesSection {
     for (let i = 0; i < this.macs.length; i++) {
       const mac: string = this.macs[i];
       const wrong: boolean = mac !== '' && !isValidApPattern(mac);
-      errors.push(wrong ? MAC_ERROR : '');
+      errors.push(wrong ? t(MAC_ERROR) : '');
       if (wrong) {
         bad = true;
       }

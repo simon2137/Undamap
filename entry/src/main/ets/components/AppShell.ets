@@ -28,6 +28,7 @@ import { ReportProblemDialog } from './ReportProblemDialog';
 import { pickImages } from '../common/Files';
 import { getLogger } from '../common/Log';
 import { measuredAt } from '../model/Format';
+import { fill, t } from '../common/I18n';
 import {
   CHECK,
   CHEVRON_DOWN,
@@ -100,7 +101,7 @@ export struct AppShell {
 
   private refreshBar(): void {
     const name: string = AppStore.surveyName;
-    this.labelPlan = name !== '' ? name : 'Choose a floor plan';
+    this.labelPlan = name !== '' ? name : t('Choose a floor plan');
     this.labelMode = this.modeText();
     this.labelSpeedProblem = this.speedProblem();
     this.labelPoints = this.pointsText();
@@ -160,16 +161,16 @@ export struct AppShell {
   private modeText(): string {
     const doc: SurveyDocument | null = this.doc();
     if (doc === null) {
-      return 'Signal only';
+      return t('Signal only');
     }
     if (!doc.measureSpeed) {
-      return 'Signal only';
+      return t('Signal only');
     }
     const address: string = doc.iperfServerAdrs.trim();
     if (address !== '' && address.toLowerCase() !== 'localhost') {
-      return `Signal and speed (${address})`;
+      return fill(t('Signal and speed ({address})'), { 'address': address });
     }
-    return 'Signal and speed';
+    return t('Signal and speed');
   }
 
   private speedProblem(): string {
@@ -179,7 +180,7 @@ export struct AppShell {
     }
     const address: string = doc.iperfServerAdrs.trim();
     if (address === '' || address.toLowerCase() === 'localhost') {
-      return 'No speed test server set';
+      return t('No speed test server set');
     }
     const newest: SurveyPoint | null = doc.surveyPoints.length > 0
       ? doc.surveyPoints[doc.surveyPoints.length - 1] : null;
@@ -187,7 +188,7 @@ export struct AppShell {
       const has: boolean = newest.iperfData.tcpDownload !== null || newest.iperfData.tcpUpload !== null ||
         newest.iperfData.udpDownload !== null || newest.iperfData.udpUpload !== null;
       if (!has) {
-        return 'Newest point has no speed';
+        return t('Newest point has no speed');
       }
     }
     return '';
@@ -196,13 +197,16 @@ export struct AppShell {
   private pointsText(): string {
     const total: number = this.pointCount();
     if (total === 0) {
-      return 'none yet';
+      return t('none yet');
     }
     const enabled: number = this.enabledCount();
     if (enabled === total) {
       return String(total);
     }
-    return `${enabled} of ${total} enabled`;
+    return fill(t('{enabled} of {total} enabled'), {
+      'enabled': String(enabled),
+      'total': String(total),
+    });
   }
 
   private async upload(): Promise<void> {
@@ -262,7 +266,7 @@ export struct AppShell {
               color: palette().foreground,
               dotColor: palette().brand,
             })
-            Text('Wi-Fi Heatmapper')
+            Text(t('Wi-Fi Heatmapper'))
               .fontSize(15)
               .fontWeight(600)
               .letterSpacing(-0.3)
@@ -273,10 +277,10 @@ export struct AppShell {
           })
 
           Row({ space: 4 }) {
-            this.tabItem('Floor plan', 0)
-            this.tabItem('Heat maps', 1)
-            this.tabItem('Survey points', 2)
-            this.tabItem('Settings', 3)
+            this.tabItem(t('Floor plan'), 0)
+            this.tabItem(t('Heat maps'), 1)
+            this.tabItem(t('Survey points'), 2)
+            this.tabItem(t('Settings'), 3)
           }
           .margin({ left: 24 })
 
@@ -286,7 +290,7 @@ export struct AppShell {
             if (AppStore.status.mockMode) {
               Row({ space: 6 }) {
                 AppIcon({ path: FLASK_CONICAL, iconSize: 14, color: palette().warning })
-                Text('Mock data')
+                Text(t('Mock data'))
                   .fontSize(TEXT_XS)
                   .fontWeight(FontWeight.Medium)
                   .fontColor(palette().warning)
@@ -388,7 +392,7 @@ export struct AppShell {
       if (AppStore.job === null || AppStore.job.state !== 'running') {
         Column() {
           Row() {
-            Text('?')
+            Text(t('?'))
               .fontSize(16)
               .fontColor(palette().mutedForeground)
           }
@@ -520,7 +524,7 @@ export struct AppShell {
       Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
         // floor plan
         Row({ space: 8 }) {
-          Text('Floor plan')
+          Text(t('Floor plan'))
             .fontSize(TEXT_SM)
             .fontColor(palette().mutedForeground)
           Row({ space: 8 }) {
@@ -554,7 +558,7 @@ export struct AppShell {
             },
           })
           AppButton({
-            label: this.uploading ? 'Uploading' : 'Upload your floor plan',
+            label: this.uploading ? t('Uploading') : t('Upload your floor plan'),
             variant: 'outline',
             small: true,
             iconPath: UPLOAD,
@@ -566,7 +570,7 @@ export struct AppShell {
         }
 
         Row({ space: 8 }) {
-          Text('Measuring')
+          Text(t('Measuring'))
             .fontSize(TEXT_SM)
             .fontColor(palette().mutedForeground)
           Row({ space: 8 }) {
@@ -603,7 +607,7 @@ export struct AppShell {
         }
 
         Row({ space: 8 }) {
-          Text('Points')
+          Text(t('Points'))
             .fontSize(TEXT_SM)
             .fontColor(palette().mutedForeground)
           Text(this.labelPoints)
@@ -618,7 +622,7 @@ export struct AppShell {
 
         if (this.labelLastMeasured > 0) {
           Row({ space: 8 }) {
-            Text('Last measured')
+            Text(t('Last measured'))
               .fontSize(TEXT_SM)
               .fontColor(palette().mutedForeground)
             Text(measuredAt(this.labelLastMeasured))
@@ -662,7 +666,7 @@ export struct AppShell {
   private pickerPopup() {
     Column({ space: 2 }) {
       if (AppStore.media.length > PLAN_FILTER_THRESHOLD) {
-        TextInput({ text: this.planFilter, placeholder: 'Filter' })
+        TextInput({ text: this.planFilter, placeholder: t('Filter') })
           .height(32)
           .width('100%')
           .fontSize(TEXT_SM)
@@ -681,7 +685,7 @@ export struct AppShell {
       Scroll() {
         Column({ space: 1 }) {
           if (this.filteredPlans().length === 0) {
-            Text('No floor plans match.')
+            Text(t('No floor plans match.'))
               .fontSize(TEXT_SM)
               .fontColor(palette().mutedForeground)
               .padding({ left: 8, right: 8, top: 12, bottom: 12 })
@@ -732,7 +736,7 @@ export struct AppShell {
           iconSize: 16,
           color: palette().mutedForeground,
         })
-        Text('Upload an image')
+        Text(t('Upload an image'))
           .fontSize(TEXT_SM)
           .fontColor(palette().popoverForeground)
       }
@@ -753,12 +757,12 @@ export struct AppShell {
   @Builder
   private modeMenu() {
     Menu() {
-      MenuItem({ content: 'Signal only' })
+      MenuItem({ content: t('Signal only') })
         .onClick(() => {
           AppStore.patchSettings({ measureSpeed: false });
           AppStore.flushSettings();
         })
-      MenuItem({ content: 'Signal and speed' })
+      MenuItem({ content: t('Signal and speed') })
         .onClick(() => {
           const doc: SurveyDocument | null = this.doc();
           AppStore.patchSettings({ measureSpeed: true });
@@ -767,7 +771,7 @@ export struct AppShell {
             AppStore.setTab(3);
           }
         })
-      MenuItem({ content: 'Speed test settings' })
+      MenuItem({ content: t('Speed test settings') })
         .onClick(() => {
           AppStore.setTab(3);
         })

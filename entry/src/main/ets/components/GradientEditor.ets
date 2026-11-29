@@ -17,6 +17,7 @@ import { percentageToRssi } from '../model/Format';
 import { RADIUS_MD, RADIUS_SM } from '../common/Theme';
 import { PLUS, ROTATE_CCW, X } from '../common/Icons';
 import { AppButton, IconButton, palette, TEXT_XS, hexToRgba } from '../components/Ui';
+import { t } from '../common/I18n';
 
 /** How finely the preview strip is sampled. */
 const STRIP_SAMPLES: number = 120;
@@ -184,13 +185,13 @@ export struct GradientEditor {
       .clip(true)
 
       Row() {
-        Text('0% (-100 dBm)')
+        Text(t('0% (-100 dBm)'))
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
-        Text('50% (-70 dBm)')
+        Text(t('50% (-70 dBm)'))
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
-        Text('100% (-40 dBm)')
+        Text(t('100% (-40 dBm)'))
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
       }
@@ -198,15 +199,15 @@ export struct GradientEditor {
       .justifyContent(FlexAlign.SpaceBetween)
 
       Row({ space: 8 }) {
-        Text('Position')
+        Text(t('Position'))
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
           .width(80)
-        Text('Colour')
+        Text(t('Colour'))
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
           .width(140)
-        Text('Opacity')
+        Text(t('Opacity'))
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
           .width(64)
@@ -241,7 +242,7 @@ export struct GradientEditor {
 
       Row({ space: 8 }) {
         AppButton({
-          label: 'Add stop',
+          label: t('Add stop'),
           variant: 'outline',
           small: true,
           iconPath: PLUS,
@@ -251,7 +252,7 @@ export struct GradientEditor {
           },
         })
         AppButton({
-          label: 'Reset to default',
+          label: t('Reset to default'),
           variant: 'ghost',
           small: true,
           iconPath: ROTATE_CCW,

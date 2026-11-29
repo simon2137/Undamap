@@ -13,6 +13,7 @@ import { openUrl } from '../common/Files';
 import { AppStore } from '../store/AppStore';
 import { AppStatus } from '../model/Types';
 import { ModalFrame, TEXT_SM, TEXT_XS, palette } from './Ui';
+import { fill, t } from '../common/I18n';
 
 /** The site the guide and the FAQ live on (`AboutDialog.tsx:17`). */
 const SITE: string = 'https://wifi-heatmapper.danielalder.cz';
@@ -36,24 +37,24 @@ function isMockMode(): boolean {
 function aboutFacts(): AboutFact[] {
   const status: AppStatus = AppStore.status;
   const facts: AboutFact[] = [];
-  facts.push({ term: 'Version', value: status.version });
-  facts.push({ term: 'Operating system', value: status.osName });
+  facts.push({ term: t('Version'), value: status.version });
+  facts.push({ term: t('Operating system'), value: status.osName });
   if (status.nodeVersion !== '') {
-    facts.push({ term: 'Node', value: status.nodeVersion });
+    facts.push({ term: t('Node'), value: status.nodeVersion });
   }
   facts.push({
     term: 'iperf3',
-    value: status.iperf3Version !== null ? status.iperf3Version : 'not installed',
+    value: status.iperf3Version !== null ? status.iperf3Version : t('not installed'),
   });
   if (status.dataDir !== '') {
-    facts.push({ term: 'Data folder', value: status.dataDir });
+    facts.push({ term: t('Data folder'), value: status.dataDir });
   }
   if (status.docker || status.podman) {
-    facts.push({ term: 'Docker', value: status.docker ? 'yes' : 'no' });
+    facts.push({ term: 'Docker', value: status.docker ? t('yes') : t('no') });
   }
   facts.push({
-    term: 'Measurements',
-    value: isMockMode() ? 'mock (synthetic)' : 'real',
+    term: t('Measurements'),
+    value: isMockMode() ? t('mock (synthetic)') : t('real'),
   });
   return facts;
 }
@@ -68,9 +69,9 @@ export struct AboutDialog {
   build() {
     ModalFrame({
       visible: this.visible,
-      title: 'Wi-Fi Heatmapper',
-      description: 'Measures Wi-Fi signal strength, and optionally speed, where you stand, ' +
-        'and draws heat maps on your floor plan. Your surveys stay on this computer.',
+      title: t('Wi-Fi Heatmapper'),
+      description: t('Measures Wi-Fi signal strength, and optionally speed, where you stand, ') +
+        t('and draws heat maps on your floor plan. Your surveys stay on this computer.'),
       maxWidth: 448,
       onClose: () => {
         this.onClose();
@@ -78,7 +79,7 @@ export struct AboutDialog {
     }) {
       Column({ space: 16 }) {
         this.factsList()
-        Text(`HarmonyOS port of wifi-heatmapper ${AppStore.status.version}`)
+        Text(fill(t('HarmonyOS port of wifi-heatmapper {version}'), { 'version': AppStore.status.version }))
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
         this.closingParagraph()
@@ -119,10 +120,10 @@ export struct AboutDialog {
   @Builder
   private closingParagraph() {
     Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
-      Text('Something not working? ')
+      Text(t('Something not working? '))
         .fontSize(TEXT_SM)
         .fontColor(palette().mutedForeground)
-      Text('Report a problem')
+      Text(t('Report a problem'))
         .fontSize(TEXT_SM)
         .fontColor(palette().brand)
         .onClick(() => {
@@ -130,25 +131,25 @@ export struct AboutDialog {
           this.onClose();
           this.onReport();
         })
-      Text(': it fills in these details for you. Read the ')
+      Text(t(': it fills in these details for you. Read the '))
         .fontSize(TEXT_SM)
         .fontColor(palette().mutedForeground)
-      Text('user guide')
+      Text(t('user guide'))
         .fontSize(TEXT_SM)
         .fontColor(palette().brand)
         .onClick(() => {
           openUrl(getContext(this) as common.UIAbilityContext, `${SITE}/docs/using-the-app`);
         })
-      Text(' or the ')
+      Text(t(' or the '))
         .fontSize(TEXT_SM)
         .fontColor(palette().mutedForeground)
-      Text('FAQ')
+      Text(t('FAQ'))
         .fontSize(TEXT_SM)
         .fontColor(palette().brand)
         .onClick(() => {
           openUrl(getContext(this) as common.UIAbilityContext, `${SITE}/docs/faq`);
         })
-      Text('.')
+      Text(t('.'))
         .fontSize(TEXT_SM)
         .fontColor(palette().mutedForeground)
     }

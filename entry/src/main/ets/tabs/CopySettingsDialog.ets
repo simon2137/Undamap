@@ -13,6 +13,7 @@ import { sanitizeFilename } from '../model/Schema';
 import { AppStore } from '../store/AppStore';
 import { RADIUS_MD } from '../common/Theme';
 import { AppButton, AppCheckbox, ModalFrame, palette, TEXT_SM, TEXT_XS } from '../components/Ui';
+import { t } from '../common/I18n';
 
 const DIALOG_WIDTH: number = 448;
 
@@ -20,11 +21,11 @@ const DIALOG_WIDTH: number = 448;
 function partLabel(part: string): string {
   switch (part) {
     case 'speed':
-      return 'Speed settings';
+      return t('Speed settings');
     case 'apNames':
-      return 'Access point names';
+      return t('Access point names');
     default:
-      return 'Heat map look';
+      return t('Heat map look');
   }
 }
 
@@ -32,11 +33,11 @@ function partLabel(part: string): string {
 function partDetail(part: string): string {
   switch (part) {
     case 'speed':
-      return 'What to measure, the speed test server, duration and extra iperf3 options';
+      return t('What to measure, the speed test server, duration and extra iperf3 options');
     case 'apNames':
-      return 'The names you gave your access points';
+      return t('The names you gave your access points');
     default:
-      return 'Spot size, opacity, reading labels, colours and fixed colour scales';
+      return t('Spot size, opacity, reading labels, colours and fixed colour scales');
   }
 }
 
@@ -70,7 +71,7 @@ export struct CopySettingsDialog {
   build() {
     ModalFrame({
       visible: this.visible,
-      title: 'Copy settings from another survey',
+      title: t('Copy settings from another survey'),
       description: `Into ${this.currentName()}. Its points and floor plan stay as they are.`,
       maxWidth: DIALOG_WIDTH,
       onClose: () => {
@@ -85,13 +86,13 @@ export struct CopySettingsDialog {
   dialogBody() {
     Column({ space: 16 }) {
       if (this.surveys.length === 0) {
-        Text('There are no other surveys yet. Set up one floor plan, then copy its settings to the next.')
+        Text(t('There are no other surveys yet. Set up one floor plan, then copy its settings to the next.'))
           .fontSize(TEXT_SM)
           .fontColor(palette().mutedForeground)
           .width('100%')
       } else {
         Column({ space: 6 }) {
-          Text('Copy from')
+          Text(t('Copy from'))
             .fontSize(TEXT_SM)
             .fontWeight(FontWeight.Medium)
             .fontColor(palette().foreground)
@@ -112,7 +113,7 @@ export struct CopySettingsDialog {
         .alignItems(HorizontalAlign.Start)
 
         Column({ space: 4 }) {
-          Text('What to copy')
+          Text(t('What to copy'))
             .fontSize(TEXT_SM)
             .fontWeight(FontWeight.Medium)
             .fontColor(palette().foreground)
@@ -127,7 +128,7 @@ export struct CopySettingsDialog {
 
       Row({ space: 8 }) {
         AppButton({
-          label: 'Cancel',
+          label: t('Cancel'),
           variant: 'outline',
           small: true,
           onTap: () => {
@@ -135,7 +136,7 @@ export struct CopySettingsDialog {
           },
         })
         Row() {
-          Text(this.copying ? 'Copying…' : 'Copy')
+          Text(this.copying ? t('Copying…') : t('Copy'))
             .fontSize(TEXT_XS)
             .fontWeight(FontWeight.Medium)
             .fontColor(palette().brandForeground)
