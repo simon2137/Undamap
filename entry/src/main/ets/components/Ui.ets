@@ -634,6 +634,9 @@ export struct HelpDot {
  * rather than boxed in cards. The web app lays this out as
  * md:grid-cols-[minmax(0,17rem)_minmax(0,1fr)] with gap-10, py-8 and a
  * bottom border.
+ *
+ * `md:` is a 768px media query, and media queries resolve against the
+ * window: below it the two columns become one, the heading above its rows.
  */
 @Component
 export struct FormSection {
@@ -643,31 +646,67 @@ export struct FormSection {
   @Prop last: boolean = false;
   @BuilderParam content: () => void;
 
-  build() {
-    Row({ space: 40 }) {
-      Column({ space: 4 }) {
-        Text(this.title)
-          .fontSize(TEXT_LG)
-          .fontWeight(600)
-          .fontColor(palette().foreground)
-        if (this.description !== '') {
-          Text(this.description)
-            .fontSize(TEXT_SM)
-            .fontColor(palette().mutedForeground)
-            .constraintSize({ maxWidth: 288 })
-        }
-      }
-      .width(272)
-      .alignItems(HorizontalAlign.Start)
+  @StorageLink('windowWidth') windowWidth: number = 1440;
 
-      Column({ space: 20 }) {
-        this.content()
+  /** Tailwind's md breakpoint: 768px, measured on the window. */
+  private twoColumns(): boolean {
+    return this.windowWidth >= 768;
+  }
+
+  @Builder
+  heading() {
+    Column({ space: 4 }) {
+      Text(this.title)
+        .fontSize(TEXT_LG)
+        .fontWeight(600)
+        .fontColor(palette().foreground)
+      if (this.description !== '') {
+        Text(this.description)
+          .fontSize(TEXT_SM)
+          .fontColor(palette().mutedForeground)
+          .constraintSize({ maxWidth: 288 })
       }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
+    }
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  rows() {
+    Column({ space: 20 }) {
+      this.content()
+    }
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  build() {
+    Column() {
+      if (this.twoColumns()) {
+        Row({ space: 40 }) {
+          Column() {
+            this.heading()
+          }
+          .width(272)
+          .alignItems(HorizontalAlign.Start)
+
+          Column() {
+            this.rows()
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Top)
+      } else {
+        // one column: the heading, then the rows (grid-cols-1 with gap-6)
+        Column({ space: 24 }) {
+          this.heading()
+          this.rows()
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+      }
     }
     .width('100%')
-    .alignItems(VerticalAlign.Top)
     .padding({ top: this.first ? 0 : 32, bottom: 32 })
     .border({ width: { bottom: this.last ? 0 : 1 }, color: palette().border })
   }
