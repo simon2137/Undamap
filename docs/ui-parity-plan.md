@@ -444,12 +444,37 @@ devecocli run --device 127.0.0.1:12000
 - 侧栏坐标与平板一致（`Colours and opacity` 529、`Labels` 574、`Radius` 676.5），说明布局按视口自适应，没有写死尺寸。
 - **网格断点在 2in1 上不生效为三列**：内容区仅 1045vp，画廊约 570vp，按视口宽度（1045）判定为 `md:grid-cols-2` 两列——与上游在 1045 宽窗口下的行为一致。
 
-### 9.4 仍未验证的部分
+### 9.4 数据导入与完整验证（已补齐）
 
-2in1 新实例没有测量数据，平面图停在 "Loading floor plan"，因此以下三项在 2in1 上**尚未验证**，需先导入一张平面图或做一次测量：
+2in1 新实例里 `surveys/Demo_flat.png.json` 是 **0 字节**，还留了一个 `.tmp` 残file，所以 `doc()` 返回 null、`planName()` 是空串，页面永远停在 "Loading floor plan"。
 
-- 热图瓦片渲染与图例（S1/S10）
-- 平面图上的读数标签（S9 相关）
-- 导出 PNG（D6）
+**不能用 hdc 直接塞文件**：`shell` 用户是 uid 2000，应用沙箱目录虽然 `drwxrwxrwx`，但 SELinux 上下文是 `u:object_r:debug_hap_data_file:s0`，`touch` 直接被 `Permission denied` 拦掉。只能走应用自己的导入路径：
 
-要在 2in1 上补齐，最省事的做法是把平板实例的 `userdata` 里的 survey 数据导出后推入，或直接在 2in1 上点一次 `Upload your floor plan`。
+1. 从平板把原图取出来（`/data/app/el2/100/base/.../files/media/Demo flat.png`，12759 字节）；
+2. `hdc file send` 推到 2in1 的 `/storage/media/100/local/files/Docs/`（这个目录 shell 可写）；
+3. 应用里点 `Upload your floor plan` → 系统文件选择器 → 左侧「文档」→ 选中 `Demo flat.png` → 双击（单击只选中，点"打开"按钮反而没生效，双击直接确认）；
+4. 应用会提示 `"Demo flat.png" already exists. Choose a different file name`——因为媒体文件已存在，但 survey JSON 已经重建成功，可以忽略。
+
+**2in1 上的实测结果（内容区 1045×662vp）**：
+
+| 项 | 结果 |
+| --- | --- |
+| 平面图加载 | 18 个测量点全部渲染，含彩色圆点与房间标签 |
+| 热图单图 | 瓦片 658vp 宽，占满单列（画廊 734vp 减去图例边距）；上游 `wanted.length <= 1` 时也是 `grid-cols-1`，一致 |
+| 热图两图 | 勾选 SNR 后 `wanted.length = 2`，切为两列，瓦片 276vp（单列应为 (734-20)/2=357，差值来自图例与内边距）；右列留空槽，正是 `padSlots` 的预期行为 |
+| 图例 | 右侧绿-黄-红渐变条正常渲染 |
+| 网格断点 | 1045 ≥ 768 → `md` 两列，与上游一致；`2xl`（1536）不触发 |
+
+| 导出 PNG | 已通过：点瓦片右上角下载图标 → 系统「选择路径」对话框 → 保存，产出 `heatmap-signalStrength.png` 46412 字节、480×358、RGB，热图着色与房间标签完整（见 `.cache/ui-parity/exported-signal.png`） |
+
+**D6 的实测口径**：导出图是 480×358，不是平面图原始像素尺寸，而是屏幕瓦片的合成分辨率——与 D6 登记的预期一致（ArkUI 离屏 canvas 无法对颜色映射图 `drawImage`）。版式（标题、房间标签、着色、图例）都对，分辨率差异属已登记例外。
+
+### 9.5 2in1 上的坐标换算（容易踩坑）
+
+截图是 3120×2080，但显示时被缩到 800×533。**点击坐标必须按原始像素给**，不能按看图的缩放比例算：
+
+```
+phys = 缩放图坐标 × (3120 / 800) ≈ 缩放图坐标 × 3.9
+```
+
+`devecocli ui layout` 返回的 `bounds` 同样是物理像素，除以 2 得到 vp。窗口本身在屏幕上的偏移已经包含在 bounds 里，不需要额外加。
