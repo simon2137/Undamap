@@ -24,13 +24,11 @@ import {
   applySettingsPatch,
   copySettings,
   deletePoints,
+  setPointsEnabled,
   updatePoint,
   cloneSurvey,
 } from '../model/SurveyOps';
 import { defaultSurvey } from '../model/Defaults';
-import { getLogger } from '../common/Log';
-
-const logger = getLogger('app-store');
 
 export const DEFAULT_FLOORPLAN: string = 'Demo flat.png';
 /** Settings changes are merged and written this long after the last one. */
@@ -315,6 +313,11 @@ export class AppStore {
 
   static setPointEnabled(id: string, enabled: boolean): void {
     AppStore.updatePoint(id, { isEnabled: enabled });
+  }
+
+  /** Switch many points on or off at once: one read-modify-write, not one per point. */
+  static setPointsEnabled(ids: string[], enabled: boolean): void {
+    AppStore.persist((doc: SurveyDocument): SurveyDocument => setPointsEnabled(doc, ids, enabled));
   }
 
   /* ---------- access points ---------- */

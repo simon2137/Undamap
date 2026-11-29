@@ -399,6 +399,40 @@ export function updatePoint(
   return next;
 }
 
+/** Switch many points on or off at once: one save, not one per point. */
+export function setPointsEnabled(survey: SurveyDocument, ids: string[], enabled: boolean): SurveyDocument {
+  const next: SurveyDocument = cloneSurvey(survey);
+  const targets = new Set<string>();
+  for (const id of ids) {
+    targets.add(id);
+  }
+  const points: SurveyPoint[] = [];
+  for (const p of next.surveyPoints) {
+    if (targets.has(p.id) && p.isEnabled !== enabled) {
+      const updated: SurveyPoint = {
+        x: p.x,
+        y: p.y,
+        id: p.id,
+        wifiData: p.wifiData,
+        iperfData: p.iperfData,
+        timestamp: p.timestamp,
+        isEnabled: enabled,
+      };
+      if (p.label !== undefined) {
+        updated.label = p.label;
+      }
+      if (p.nearby !== undefined) {
+        updated.nearby = p.nearby;
+      }
+      points.push(updated);
+    } else {
+      points.push(p);
+    }
+  }
+  next.surveyPoints = points;
+  return next;
+}
+
 /** Remove points by id; unknown ids are ignored. */
 export function deletePoints(survey: SurveyDocument, ids: string[]): SurveyDocument {
   const next: SurveyDocument = cloneSurvey(survey);

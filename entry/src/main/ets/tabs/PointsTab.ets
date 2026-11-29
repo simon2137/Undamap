@@ -66,6 +66,8 @@ import {
   palette,
 } from '../components/Ui';
 import { exportSurveyCsv, exportSurveyJson } from './ExportActions';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { fill, t } from '../common/I18n';
 
 const logger = getLogger('points-tab');
 
@@ -405,68 +407,6 @@ function compareRows(first: PointsRowData, second: PointsRowData, key: string): 
   return firstText < secondText ? -1 : 1;
 }
 
-/**
- * The "Delete N points?" confirmation of the selection bar: the web app's
- * AlertDialogModal (Cancel on the left, the destructive Delete on the right).
- */
-@CustomDialog
-struct DeletePointsDialog {
-  controller?: CustomDialogController;
-  count: number = 0;
-  onConfirm: () => void = () => {};
-  onCancel: () => void = () => {};
-
-  private close(): void {
-    if (this.controller !== undefined) {
-      this.controller.close();
-    }
-  }
-
-  build() {
-    Column({ space: 6 }) {
-      Text(`Delete ${this.count} point${this.count === 1 ? '' : 's'}?`)
-        .fontSize(TEXT_LG)
-        .fontWeight(600)
-        .fontColor(palette().foreground)
-      Text('They are removed from this survey. This cannot be undone.')
-        .fontSize(TEXT_SM)
-        .fontColor(palette().mutedForeground)
-      Row({ space: 8 }) {
-        AppButton({
-          label: 'Cancel',
-          variant: 'outline',
-          small: true,
-          onTap: () => {
-            this.onCancel();
-            this.close();
-          },
-        })
-        AppButton({
-          label: 'Delete',
-          variant: 'destructive',
-          small: true,
-          onTap: () => {
-            this.onConfirm();
-            this.close();
-          },
-        })
-      }
-      .width('100%')
-      .justifyContent(FlexAlign.End)
-      .margin({ top: 16 })
-    }
-    .alignItems(HorizontalAlign.Start)
-    .width(400)
-    .constraintSize({ maxWidth: '92%' })
-    .padding(24)
-    .backgroundColor(palette().popover)
-    .borderRadius(12)
-    .borderWidth(1)
-    .borderColor(palette().border)
-    .shadow({ radius: 24, color: '#33000000', offsetY: 8 })
-  }
-}
-
 @Component
 export struct PointsTab {
   /** 0 light, 1 dark: a changed value re-renders the palette */
@@ -490,10 +430,14 @@ export struct PointsTab {
   @State private tableViewport: number = 0;
 
   private tableScroller: Scroller = new Scroller();
-  private deleteDialog: CustomDialogController | null = null;
+  /** the "Delete N points?" confirmation is open */
+  @State private deleteOpen: boolean = false;
+  /** how many points the open confirmation is about */
+  @State private deleteCount: number = 0;
   /** rows are recomputed only when the survey changed */
   private rowsRev: number = -1;
   private rowsCache: PointsRowData[] = [];
+  private buildCount: number = 0;
 
   /* ---------- data ---------- */
 
@@ -792,9 +736,11 @@ export struct PointsTab {
   }
 
   private setSelectedEnabled(enabled: boolean): void {
-    for (const id of this.selected) {
-      AppStore.setPointEnabled(id, enabled);
+    const ids: string[] = this.selected.slice();
+    if (ids.length === 0) {
+      return;
     }
+    AppStore.setPointsEnabled(ids, enabled);
   }
 
   private openDeleteDialog(): void {
@@ -802,19 +748,8 @@ export struct PointsTab {
     if (count === 0) {
       return;
     }
-    const dialog: CustomDialogController = new CustomDialogController({
-      builder: DeletePointsDialog({
-        count: count,
-        onConfirm: () => {
-          this.deleteSelected();
-        },
-        onCancel: () => {},
-      }),
-      autoCancel: true,
-      customStyle: true,
-    });
-    this.deleteDialog = dialog;
-    dialog.open();
+    this.deleteCount = count;
+    this.deleteOpen = true;
   }
 
   private deleteSelected(): void {
@@ -961,26 +896,48 @@ export struct PointsTab {
 
   private speedNoteText(): string {
     return this.measureSpeed()
-      ? 'Speed columns appear once a point has a speed reading. None has one yet: check the speed setup in '
-      : 'This survey measures signal only, so there are no speed columns. To measure speed too, choose Signal and speed in ';
+      ? t('Speed columns appear once a point has a speed reading. None has one yet: check the speed setup in ')
+      : t('This survey measures signal only, so there are no speed columns. To measure speed too, choose Signal and speed in ');
   }
 
   build() {
-    Column({ space: 16 }) {
-      this.headerBlock()
-      if (this.rev >= 0) {
-        Text('')
-          .width(1)
-          .height(1)
-          .opacity(0)
+    // The confirmation is a plain component in the tab's own Stack, the way
+    // HeatmapsTab shows its modals. A CustomDialogController here kept its
+    // window on screen after Delete (the table re-render raced the close), so
+    // only a tap on the mask dismissed it.
+    Stack({ alignContent: Alignment.TopStart }) {
+      Column({ space: 16 }) {
+        this.headerBlock()
+        if (this.rev >= 0) {
+          Text('')
+            .width(1)
+            .height(1)
+            .opacity(0)
+        }
+        this.toolbarBuilder()
+        this.tableBlock()
+        this.speedNote()
+        this.paginationBar()
       }
-      this.toolbarBuilder()
-      this.tableBlock()
-      this.speedNote()
-      this.paginationBar()
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+
+      ConfirmDialog({
+        visible: this.deleteOpen,
+        title: fill(t('Delete {count} point(s)?'), { 'count': String(this.deleteCount) }),
+        body: t('They are removed from this survey. This cannot be undone.'),
+        confirmLabel: t('Delete'),
+        destructive: true,
+        onConfirm: () => {
+          this.deleteOpen = false;
+          this.deleteSelected();
+        },
+        onCancel: () => {
+          this.deleteOpen = false;
+        },
+      })
     }
     .width('100%')
-    .alignItems(HorizontalAlign.Start)
   }
 
   /* ---------- header ---------- */
@@ -989,11 +946,11 @@ export struct PointsTab {
   headerBlock() {
     Row({ space: 12 }) {
       Column({ space: 4 }) {
-        Text('Survey points')
+        Text(t('Survey points'))
           .fontSize(TEXT_LG)
           .fontWeight(600)
           .fontColor(palette().foreground)
-        Text('Every measurement in this survey. Switch a point off to leave it out of the heat maps, or delete the ones that went wrong.')
+        Text(t('Every measurement in this survey. Switch a point off to leave it out of the heat maps, or delete the ones that went wrong.'))
           .fontSize(TEXT_SM)
           .fontColor(palette().mutedForeground)
       }
@@ -1002,7 +959,7 @@ export struct PointsTab {
 
       Row({ space: 8 }) {
         AppButton({
-          label: 'Export CSV',
+          label: t('Export CSV'),
           variant: 'outline',
           small: true,
           iconPath: DOWNLOAD,
@@ -1013,7 +970,7 @@ export struct PointsTab {
           },
         })
         AppButton({
-          label: 'Export JSON',
+          label: t('Export JSON'),
           variant: 'outline',
           small: true,
           iconPath: DOWNLOAD,
@@ -1037,14 +994,14 @@ export struct PointsTab {
       Row({ space: 8 }) {
         Row() {
           AppInput({
-            placeholder: 'Filter points',
+            placeholder: t('Filter points'),
             onChanged: (value: string) => {
               this.filter = value;
               this.pageIndex = 0;
             },
           })
         }
-        .accessibilityText('Filter points')
+        .accessibilityText(t('Filter points'))
         .layoutWeight(1)
         .constraintSize({ maxWidth: 320 })
         this.columnsButton()
@@ -1068,7 +1025,7 @@ export struct PointsTab {
   columnsButton() {
     Row({ space: 6 }) {
       AppIcon({ path: COLUMNS_3, iconSize: 14, color: palette().foreground })
-      Text('Columns')
+      Text(t('Columns'))
         .fontSize(TEXT_XS)
         .fontWeight(FontWeight.Medium)
         .fontColor(palette().foreground)
@@ -1128,7 +1085,7 @@ export struct PointsTab {
         .fontColor(palette().foreground)
         .fontFeature('"tnum" 1')
       AppButton({
-        label: 'Use',
+        label: t('Use'),
         variant: 'ghost',
         small: true,
         onTap: () => {
@@ -1136,7 +1093,7 @@ export struct PointsTab {
         },
       })
       AppButton({
-        label: 'Ignore',
+        label: t('Ignore'),
         variant: 'ghost',
         small: true,
         onTap: () => {
@@ -1145,7 +1102,7 @@ export struct PointsTab {
       })
       Row({ space: 6 }) {
         AppIcon({ path: TRASH_2, iconSize: 14, color: palette().destructive })
-        Text('Delete')
+        Text(t('Delete'))
           .fontSize(TEXT_XS)
           .fontWeight(FontWeight.Medium)
           .fontColor(palette().destructive)
@@ -1157,7 +1114,7 @@ export struct PointsTab {
         this.openDeleteDialog();
       })
       AppButton({
-        label: 'Clear',
+        label: t('Clear'),
         variant: 'ghost',
         small: true,
         onTap: () => {
@@ -1233,7 +1190,7 @@ export struct PointsTab {
           if (column.align === 'right') {
             this.sortIcon(column)
           }
-          Text(column.header)
+          Text(t(column.header))
             .fontSize(TEXT_XS)
             .fontColor(palette().mutedForeground)
             .maxLines(1)
@@ -1290,7 +1247,7 @@ export struct PointsTab {
         this.togglePageSelection();
       })
     }
-    .accessibilityText('Select all rows on this page')
+    .accessibilityText(t('Select all rows on this page'))
   }
 
   @Builder
@@ -1430,7 +1387,7 @@ export struct PointsTab {
       .onClick(() => {
         this.startLabelEdit(row);
       })
-      .accessibilityText('Rename this point')
+      .accessibilityText(t('Rename this point'))
     }
   }
 
@@ -1461,8 +1418,8 @@ export struct PointsTab {
   emptyRow() {
     Row() {
       Text(this.points().length === 0
-        ? 'No measurements yet. Take some on the Floor plan tab.'
-        : 'No points match the filter.')
+        ? t('No measurements yet. Take some on the Floor plan tab.')
+        : t('No points match the filter.'))
         .fontSize(TEXT_SM)
         .fontColor(palette().mutedForeground)
     }
@@ -1478,7 +1435,7 @@ export struct PointsTab {
     if (!this.hasSpeed() && this.points().length > 0) {
       Text() {
         Span(this.speedNoteText())
-        Span('Settings')
+        Span(t('Settings'))
           .fontColor(palette().brand)
         Span('.')
       }
@@ -1494,12 +1451,15 @@ export struct PointsTab {
   paginationBar() {
     if (this.pageCount() > 1) {
       Row({ space: 8 }) {
-        Text(`Page ${this.currentPage() + 1} of ${this.pageCount()}`)
+        Text(fill(t('Page {page} of {pages}'), {
+          'page': String(this.currentPage() + 1),
+          'pages': String(this.pageCount()),
+        }))
           .fontSize(TEXT_SM)
           .fontColor(palette().mutedForeground)
           .fontFeature('"tnum" 1')
         AppButton({
-          label: 'Previous',
+          label: t('Previous'),
           variant: 'outline',
           small: true,
           disabled: this.currentPage() === 0,
@@ -1508,7 +1468,7 @@ export struct PointsTab {
           },
         })
         AppButton({
-          label: 'Next',
+          label: t('Next'),
           variant: 'outline',
           small: true,
           disabled: this.currentPage() >= this.pageCount() - 1,
