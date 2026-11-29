@@ -12,7 +12,7 @@ import { util } from '@kit.ArkTS';
 import { componentSnapshot } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import { AppStore } from '../store/AppStore';
-import { HeatmapScale, SurveyDocument } from '../model/Types';
+import { HeatmapScale, SurveyDocument, SurveyPoint } from '../model/Types';
 import {
   HeatmapRange,
   displayUnit,
@@ -40,7 +40,17 @@ import {
 } from '../components/Ui';
 import { GradientEditor } from '../components/GradientEditor';
 import { saveBinaryFile } from '../common/Files';
-import { formatZoom } from '../model/Format';
+import { apNameFor, formatZoom } from '../model/Format';
+import {
+  SCAN_SPLITS,
+  ScanMapSpec,
+  ScannedNetwork,
+  hasScans,
+  networkName,
+  ownNetwork,
+  scanMapSpecs,
+  scannedNetworks,
+} from '../model/NearbyNetworks';
 import { CHEVRON_DOWN, DOWNLOAD, FLASK_CONICAL, MAXIMIZE_2, X } from '../common/Icons';
 
 const METRIC_ORDER: string[] = [
@@ -405,6 +415,12 @@ export struct HeatmapsTab {
   @State private showLook: boolean = false;
   @State private enlargedKey: string = '';
   @State private pointColorDraft: string = '';
+  /** Scanned signal: off until ticked; the survey's own network to start with */
+  @State private showScanned: boolean = false;
+  @State private pickedNetwork: string = '';
+  /** "" is a hidden network's real name, so a pick needs its own flag */
+  @State private networkPicked: boolean = false;
+  @State private scanSplit: string = 'best';
   @StorageLink('rev') @Watch('onStoreChanged') rev: number = 0;
 
   private renderSeq: number = 0;
@@ -446,6 +462,9 @@ export struct HeatmapsTab {
     parts.push(this.asPercentage ? '1' : '0');
     parts.push(this.selectedMetrics.join(','));
     parts.push(this.selectedProperties.join(','));
+    parts.push(this.showScanned
+      ? `scan:${this.scanSplit}:${this.networkPicked ? this.pickedNetwork : '-'}`
+      : '');
     for (const p of doc.surveyPoints) {
       parts.push(`${p.id}:${p.isEnabled ? 1 : 0}:${p.x}:${p.y}:${p.wifiData.signalStrength}`);
     }
@@ -460,6 +479,50 @@ export struct HeatmapsTab {
       this.scheduleTimer = -1;
       this.renderNow();
     }, 40);
+  }
+
+  /** The survey's points, or none before a survey loads. */
+  private points(): SurveyPoint[] {
+    const doc: SurveyDocument | null = this.doc();
+    return doc === null ? [] : doc.surveyPoints;
+  }
+
+  /** Does any point have a scan? Then "Scanned signal" is offered. */
+  private anyScans(): boolean {
+    return hasScans(this.points());
+  }
+
+  private networks(): ScannedNetwork[] {
+    return scannedNetworks(this.points());
+  }
+
+  /** The network shown: the one picked, else the survey's own. */
+  private scanNetwork(): ScannedNetwork | undefined {
+    const networks: ScannedNetwork[] = this.networks();
+    if (this.networkPicked) {
+      for (const n of networks) {
+        if (n.ssid === this.pickedNetwork) {
+          return n;
+        }
+      }
+    }
+    const own: string | undefined = ownNetwork(this.points(), networks);
+    for (const n of networks) {
+      if (n.ssid === own) {
+        return n;
+      }
+    }
+    return undefined;
+  }
+
+  private scanMapTitle(split: string): string {
+    if (split === 'band') {
+      return 'Per band';
+    }
+    if (split === 'accessPoint') {
+      return 'Per access point';
+    }
+    return 'Best signal';
   }
 
   private wantedMaps(): HeatmapSpec[] {
@@ -489,6 +552,25 @@ export struct HeatmapsTab {
           metric: metric,
           property: property,
           title: speedMapTitle(metric, property),
+        });
+      }
+    }
+    if (this.showScanned) {
+      const doc: SurveyDocument | null = this.doc();
+      const specs: ScanMapSpec[] = scanMapSpecs(
+        this.scanNetwork(),
+        this.scanSplit,
+        (bssid: string): string | undefined =>
+          apNameFor(bssid, doc === null ? undefined : doc.apMapping),
+      );
+      for (const spec of specs) {
+        out.push({
+          key: `scan-${spec.id}`,
+          metric: 'signalStrength',
+          property: 'signalStrength',
+          title: spec.label,
+          include: spec.include,
+          scanned: true,
         });
       }
     }
@@ -707,6 +789,9 @@ export struct HeatmapsTab {
           Scroll() {
             Column({ space: 20 }) {
               this.showBlock()
+              if (this.anyScans() && this.showScanned) {
+                this.scannedBlock()
+              }
               if (this.anyIperfSelected()) {
                 this.propertyBlock()
               }
@@ -902,6 +987,16 @@ export struct HeatmapsTab {
         .margin({ top: 12 })
         .onClick(() => {
           AppStore.setTab(3);
+        })
+      }
+      if (this.anyScans()) {
+        CheckboxRow({
+          label: 'Scanned signal',
+          checked: this.showScanned,
+          onToggle: () => {
+            this.showScanned = !this.showScanned;
+            this.scheduleRender();
+          },
         })
       }
     }
@@ -1117,6 +1212,90 @@ export struct HeatmapsTab {
     }
     .alignItems(HorizontalAlign.Start)
     .width('100%')
+  }
+
+  @Builder
+  private scannedBlock() {
+    Column({ space: 6 }) {
+      SectionTitle({ title: 'Scanned signal' })
+      Text('What every access point reaches, not only the one this computer was connected to.')
+        .fontSize(TEXT_XS)
+        .fontColor(palette().mutedForeground)
+
+      Text('Network')
+        .fontSize(TEXT_XS)
+        .fontColor(palette().mutedForeground)
+        .margin({ top: 4 })
+      Select(this.networkOptions())
+        .selected(this.selectedNetworkIndex())
+        .value(this.selectedNetworkLabel())
+        .font({ size: TEXT_SM })
+        .fontColor(palette().foreground)
+        .selectedOptionFont({ size: TEXT_SM })
+        .optionFont({ size: TEXT_SM })
+        .backgroundColor(palette().surface)
+        .width('100%')
+        .height(32)
+        .borderRadius(6)
+        .borderWidth(1)
+        .borderColor(palette().input)
+        .onSelect((index: number) => {
+          const networks: ScannedNetwork[] = this.networks();
+          if (index >= 0 && index < networks.length) {
+            this.pickedNetwork = networks[index].ssid;
+            this.networkPicked = true;
+            this.scheduleRender();
+          }
+        })
+
+      Row({ space: 4 }) {
+        ForEach(SCAN_SPLITS, (split: string) => {
+          Text(this.scanMapTitle(split))
+            .fontSize(TEXT_XS)
+            .fontWeight(this.scanSplit === split ? FontWeight.Medium : FontWeight.Normal)
+            .fontColor(this.scanSplit === split ? palette().foreground : palette().mutedForeground)
+            .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+            .borderRadius(6)
+            .borderWidth(1)
+            .borderColor(this.scanSplit === split ? palette().brand : palette().border)
+            .backgroundColor(this.scanSplit === split ? palette().brandSoft : palette().surface)
+            .onClick(() => {
+              this.scanSplit = split;
+              this.scheduleRender();
+            })
+        }, (split: string) => split)
+      }
+      .margin({ top: 6 })
+    }
+    .alignItems(HorizontalAlign.Start)
+    .width('100%')
+  }
+
+  private networkOptions(): SelectOption[] {
+    const out: SelectOption[] = [];
+    for (const n of this.networks()) {
+      out.push({ value: networkName(n.ssid) });
+    }
+    return out;
+  }
+
+  private selectedNetworkIndex(): number {
+    const networks: ScannedNetwork[] = this.networks();
+    const shown: ScannedNetwork | undefined = this.scanNetwork();
+    if (shown === undefined) {
+      return 0;
+    }
+    for (let i = 0; i < networks.length; i++) {
+      if (networks[i].ssid === shown.ssid) {
+        return i;
+      }
+    }
+    return 0;
+  }
+
+  private selectedNetworkLabel(): string {
+    const shown: ScannedNetwork | undefined = this.scanNetwork();
+    return shown === undefined ? '' : networkName(shown.ssid);
   }
 
   @Builder

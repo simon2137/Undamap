@@ -13,6 +13,7 @@ import {
   MeasurementEvent,
   MeasurementFields,
   MeasurementJobStatus,
+  NearbyNetwork,
   SurveyDocument,
   SurveyPoint,
   WifiResults,
@@ -29,6 +30,7 @@ import { defaultIperfCommands } from '../model/Defaults';
 import { parseServerAddress, badAddressReason, unreachableReason, ServerAddress } from '../model/ServerAddress';
 import { MEASUREMENT_TIMEOUT_MS } from '../model/Defaults';
 import { measuresSpeed } from '../model/Schema';
+import { toNearbyNetworks } from '../model/NearbyNetworks';
 import { getLogger } from '../common/Log';
 
 const logger = getLogger('measurement');
@@ -45,7 +47,17 @@ interface Display {
   tcp: string;
   udp: string;
   mode: string;
+  /** the scan of access points in range, if the survey scans */
+  nearby: string;
+  /** why the scan failed */
+  nearbyNote: string;
   warning: string;
+}
+
+/** What a scan of the access points in range found, or why there is none. */
+interface ScanOutcome {
+  nearby: NearbyNetwork[] | null;
+  reason: string;
 }
 
 interface MeasurePlan {
@@ -60,6 +72,8 @@ interface MeasureResult {
   status: string;
   warning?: string;
   fields?: MeasurementFields;
+  /** every access point in range, if the survey scans and the scan worked */
+  nearby?: NearbyNetwork[];
 }
 
 export class Measurement {
@@ -181,6 +195,7 @@ export class Measurement {
       iperfServerAdrs: doc.iperfServerAdrs,
       testDuration: doc.testDuration,
       udpTests: doc.udpTests,
+      scanNearby: doc.scanNearby,
       iperfCommands: doc.iperfCommands,
     };
     let result: MeasureResult;
@@ -227,6 +242,7 @@ export class Measurement {
         iperfData: iperfData,
         timestamp: Date.now(),
         isEnabled: true,
+        nearby: result.nearby,
       });
     });
     if (mutated.doc === null) {
@@ -270,6 +286,8 @@ export class Measurement {
       tcp: mode === 'signal' ? OFF : (plan.warning !== '' ? SKIPPED : PENDING),
       udp: (mode === 'signal' || !udpTests) ? OFF : (plan.warning !== '' ? SKIPPED : PENDING),
       mode: mode,
+      nearby: '',
+      nearbyNote: '',
       warning: plan.warning,
     };
     Measurement.send(display);
@@ -364,6 +382,30 @@ export class Measurement {
       return `${toMbps(down.bitsPerSecond)} / ${toMbps(up.bitsPerSecond)} Mbps`;
     };
 
+    // The scan first: it takes the radio off its channel for a few seconds,
+    // which would slow a speed test down. A failed scan is a warning; the
+    // point is still saved, without the scan (lib/iperfRunner.ts upstream).
+    let nearby: NearbyNetwork[] | undefined = undefined;
+    if (settings.scanNearby === true) {
+      display.header = 'Scanning access points';
+      display.nearby = 'Scanning';
+      Measurement.send(display);
+      const scan = await Measurement.scanNearby();
+      if (Measurement.cancelled) {
+        throw new Error('Measurement cancelled');
+      }
+      if (scan.nearby === null) {
+        logger.warn(`Scan of access points failed: ${scan.reason}`);
+        display.nearby = 'Failed';
+        display.nearbyNote = scan.reason;
+      } else {
+        nearby = scan.nearby;
+        display.nearby = `${nearby.length} access point${nearby.length === 1 ? '' : 's'}`;
+      }
+      display.header = measuringHeader;
+      Measurement.send(display);
+    }
+
     const before: WifiResults = await readWifi();
     const ssidName: string = before.ssid !== undefined ? before.ssid : '';
     if (ssidName !== '' && ssidName.indexOf('redacted') === -1) {
@@ -419,7 +461,36 @@ export class Measurement {
     if (display.warning !== '') {
       out.warning = display.warning;
     }
+    if (nearby !== undefined) {
+      out.nearby = nearby;
+    }
     return out;
+  }
+
+  /* ---------- scanning the access points in range ---------- */
+
+  /**
+   * Scan for every access point in range (a few seconds): the entries to
+   * save, or why there are none (scanNearby() in lib/iperfRunner.ts).
+   */
+  private static async scanNearby(): Promise<ScanOutcome> {
+    const scan = await WifiScanner.scanWifi(true);
+    if (Measurement.cancelled) {
+      throw new Error('Measurement cancelled');
+    }
+    if (scan.reason !== '') {
+      return { nearby: null, reason: scan.reason };
+    }
+    const nearby: NearbyNetwork[] = toNearbyNetworks(scan.SSIDs);
+    if (nearby.length > 0) {
+      return { nearby: nearby, reason: '' };
+    }
+    return {
+      nearby: null,
+      reason: scan.SSIDs.length > 0
+        ? 'The scan found networks, but the system hides their addresses.'
+        : 'The scan found no networks.',
+    };
   }
 
   /* ---------- speed test planning ---------- */
@@ -461,6 +532,12 @@ export class Measurement {
       udp: display.udp,
       mode: display.mode,
     };
+    if (display.nearby !== '') {
+      fields.nearby = display.nearby;
+    }
+    if (display.nearbyNote !== '') {
+      fields.nearbyNote = display.nearbyNote;
+    }
     return fields;
   }
 
@@ -515,6 +592,8 @@ interface PartialHeatmapSettingsLocal {
   iperfServerAdrs: string;
   testDuration: number;
   udpTests: boolean;
+  /** each spot also records every access point in range */
+  scanNearby: boolean;
   iperfCommands: IperfCommands;
 }
 

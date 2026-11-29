@@ -12,6 +12,7 @@ import {
   Dimensions,
   HeatmapScale,
   IperfCommands,
+  NearbyNetwork,
   NewSurveyPoint,
   SettingsPatch,
   SurveyDocument,
@@ -24,7 +25,9 @@ import {
 export function copyPartKeys(part: CopyPart): string[] {
   switch (part) {
     case 'speed':
-      return ['measureSpeed', 'iperfServerAdrs', 'testDuration', 'udpTests', 'iperfCommands'];
+      return [
+        'measureSpeed', 'iperfServerAdrs', 'testDuration', 'udpTests', 'scanNearby', 'iperfCommands'
+      ];
     case 'apNames':
       return ['apMapping'];
     default:
@@ -65,6 +68,9 @@ export function cloneSurvey(doc: SurveyDocument): SurveyDocument {
     if (ap.note !== undefined) {
       copy.note = ap.note;
     }
+    if (ap.icon !== undefined) {
+      copy.icon = ap.icon;
+    }
     aps.push(copy);
   }
   const gradient: Record<string, string> = {};
@@ -82,6 +88,7 @@ export function cloneSurvey(doc: SurveyDocument): SurveyDocument {
     iperfServerAdrs: doc.iperfServerAdrs,
     testDuration: doc.testDuration,
     udpTests: doc.udpTests,
+    scanNearby: doc.scanNearby,
     apMapping: mappings,
     accessPoints: aps,
     nextPointNum: doc.nextPointNum,
@@ -126,6 +133,21 @@ export function clonePoint(point: SurveyPoint): SurveyPoint {
   };
   if (point.label !== undefined) {
     copy.label = point.label;
+  }
+  if (point.nearby !== undefined) {
+    const nearby: NearbyNetwork[] = [];
+    for (const n of point.nearby) {
+      nearby.push({
+        ssid: n.ssid,
+        bssid: n.bssid,
+        rssi: n.rssi,
+        signalStrength: n.signalStrength,
+        channel: n.channel,
+        band: n.band,
+        channelWidth: n.channelWidth,
+      });
+    }
+    copy.nearby = nearby;
   }
   return copy;
 }
@@ -175,6 +197,9 @@ export function applySettingsPatch(survey: SurveyDocument, patch: SettingsPatch)
   }
   if (patch.udpTests !== undefined) {
     next.udpTests = patch.udpTests;
+  }
+  if (patch.scanNearby !== undefined) {
+    next.scanNearby = patch.scanNearby;
   }
   if (patch.apMapping !== undefined) {
     const mappings: ApMapping[] = [];
@@ -304,6 +329,21 @@ export function addPoint(survey: SurveyDocument, point: NewSurveyPoint): SurveyD
   if (point.label !== undefined) {
     added.label = point.label;
   }
+  if (point.nearby !== undefined) {
+    const nearby: NearbyNetwork[] = [];
+    for (const n of point.nearby) {
+      nearby.push({
+        ssid: n.ssid,
+        bssid: n.bssid,
+        rssi: n.rssi,
+        signalStrength: n.signalStrength,
+        channel: n.channel,
+        band: n.band,
+        channelWidth: n.channelWidth,
+      });
+    }
+    added.nearby = nearby;
+  }
   const points: SurveyPoint[] = [];
   for (const p of next.surveyPoints) {
     points.push(p);
@@ -386,6 +426,8 @@ function getField(doc: SurveyDocument, key: string): JsonValue | undefined {
       return doc.testDuration;
     case 'udpTests':
       return doc.udpTests;
+    case 'scanNearby':
+      return doc.scanNearby;
     case 'iperfCommands':
       return JSON.stringify(doc.iperfCommands);
     case 'apMapping':
@@ -428,6 +470,9 @@ function setField(target: SurveyDocument, source: SurveyDocument, key: string): 
       break;
     case 'udpTests':
       target.udpTests = source.udpTests;
+      break;
+    case 'scanNearby':
+      target.scanNearby = source.scanNearby;
       break;
     case 'iperfCommands':
       target.iperfCommands = cloneCommands(source.iperfCommands);

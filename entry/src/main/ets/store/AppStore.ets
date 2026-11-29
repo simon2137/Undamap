@@ -221,6 +221,9 @@ export class AppStore {
     if (source.udpTests !== undefined) {
       target.udpTests = source.udpTests;
     }
+    if (source.scanNearby !== undefined) {
+      target.scanNearby = source.scanNearby;
+    }
     if (source.apMapping !== undefined) {
       target.apMapping = source.apMapping;
     }

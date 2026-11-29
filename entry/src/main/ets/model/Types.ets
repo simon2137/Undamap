@@ -57,6 +57,28 @@ export interface WifiResults {
   strongestSSID: WifiResults | null;
 }
 
+/**
+ * One access point radio heard by a scan (nearby-networks.ts upstream).
+ * ssid is "" for a network that hides its name; bssid is 12 hex digits,
+ * lower case.
+ */
+export interface NearbyNetwork {
+  ssid: string;
+  bssid: string;
+  /** dBm */
+  rssi: number;
+  /** percent, 0..100 */
+  signalStrength: number;
+  channel: number;
+  /** GHz: 2.4, 5 or 6 (0 if the system did not say) */
+  band: number;
+  /** MHz, 0 if not reported */
+  channelWidth: number;
+}
+
+/** The icons an access point marker can have (upstream ACCESS_POINT_ICONS). */
+export type AccessPointIcon = 'router' | 'wifi' | 'tower';
+
 /** An access point marker on the floor plan (not a measurement). */
 export interface AccessPoint {
   id: string;
@@ -65,6 +87,8 @@ export interface AccessPoint {
   name: string;
   /** optional free text: model, height, which way the antennas point */
   note?: string;
+  /** the marker's icon; router when left out */
+  icon?: AccessPointIcon;
 }
 
 export interface ApMapping {
@@ -84,6 +108,8 @@ export interface SurveyPoint {
   isEnabled: boolean;
   /** optional name shown instead of the id ("Kitchen"); display only */
   label?: string;
+  /** every access point a scan heard here; missing: measured without a scan */
+  nearby?: NearbyNetwork[];
 }
 
 /** Provenance recorded in each survey file so bug reports can be understood. */
@@ -137,6 +163,8 @@ export interface SurveyDocument {
   testDuration: number;
   /** the fixed-rate (UDP) tests */
   udpTests: boolean;
+  /** each spot also records every access point in range (about 5 s more) */
+  scanNearby: boolean;
   apMapping: ApMapping[];
   accessPoints: AccessPoint[];
   nextPointNum: number;
@@ -163,6 +191,7 @@ export interface PartialHeatmapSettings {
   iperfServerAdrs: string;
   testDuration: number;
   udpTests?: boolean;
+  scanNearby?: boolean;
   sudoerPassword: string;
   iperfCommands: IperfCommands;
 }
@@ -173,6 +202,7 @@ export interface SettingsPatch {
   iperfServerAdrs?: string;
   testDuration?: number;
   udpTests?: boolean;
+  scanNearby?: boolean;
   apMapping?: ApMapping[];
   accessPoints?: AccessPoint[];
   dimensions?: Dimensions;
@@ -199,6 +229,8 @@ export interface NewSurveyPoint {
   isEnabled: boolean;
   label?: string;
   id?: string;
+  /** every access point a scan heard here, when the survey scans */
+  nearby?: NearbyNetwork[];
 }
 
 /** PATCH of one point; the id cannot change. */
@@ -222,6 +254,11 @@ export interface MeasurementFields {
   udp: string;
   /** "signal": the survey measures signal only; "speed": signal and speed */
   mode?: string;
+  /** the scan of access points in range: "12 access points", "Failed";
+   * missing when the survey doesn't scan */
+  nearby?: string;
+  /** why the scan failed (the point is saved without it) */
+  nearbyNote?: string;
 }
 
 export type MeasurementState =

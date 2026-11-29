@@ -7,7 +7,15 @@
 import { image } from '@kit.ImageKit';
 import { AppStore } from '../store/AppStore';
 import { SurveyStore } from '../store/SurveyStore';
-import { AccessPoint, IperfTestProperty, SurveyDocument, SurveyPoint, WifiResults } from '../model/Types';
+import {
+  AccessPoint,
+  AccessPointIcon,
+  IperfTestProperty,
+  NearbyNetwork,
+  SurveyDocument,
+  SurveyPoint,
+  WifiResults,
+} from '../model/Types';
 import { SurveyPointPatch } from '../model/Types';
 import {
   AppButton,
@@ -30,6 +38,7 @@ import {
   FOOTPRINTS,
   MAXIMIZE,
   MOUSE_POINTER_CLICK,
+  CHEVRON_DOWN,
   ROUTER,
   TRASH_2,
   X,
@@ -53,12 +62,64 @@ import {
   snrOf,
   validNoise,
 } from '../model/Format';
+import { networkName } from '../model/NearbyNetworks';
 import { Measurement } from '../wifi/Measurement';
 import { MeasurementPanelView } from '../components/MeasurementPanelView';
 import { POINT_LABEL_MAX } from '../model/Defaults';
 import { getLogger } from '../common/Log';
 
 const logger = getLogger('floorplan');
+
+/** The icons a marker can have, in the order the picker shows them. */
+export const ACCESS_POINT_ICON_NAMES: string[] = ['router', 'wifi', 'tower'];
+
+/**
+ * The Lucide paths of a marker's icon, on the 24x24 grid the web app draws
+ * them on (ACCESS_POINT_ICONS in lib/access-points.ts). "router" is the
+ * default when a marker names no icon.
+ */
+export function accessPointIconPaths(icon: AccessPointIcon | undefined): string[] {
+  switch (icon) {
+    case 'wifi':
+      return [
+        'M12 20h.01',
+        'M2 8.82a15 15 0 0 1 20 0',
+        'M5 12.859a10 10 0 0 1 14 0',
+        'M8.5 16.429a5 5 0 0 1 7 0',
+      ];
+    case 'tower':
+      return [
+        'M4.9 16.1C1 12.2 1 5.8 4.9 1.9',
+        'M7.8 4.7a6.14 6.14 0 0 0-.8 7.5',
+        'M10 9a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+        'M16.2 4.8c2 2 2.26 5.11.8 7.47',
+        'M19.1 1.9a9.96 9.96 0 0 1 0 14.1',
+        'M9.5 18h5',
+        'm8 22 4-11 4 11',
+      ];
+    default:
+      return [
+        'M4 14h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z',
+        'M6.01 18H6',
+        'M10.01 18H10',
+        'M15 10v4',
+        'M17.84 7.17a4 4 0 0 0-5.66 0',
+        'M20.66 4.34a8 8 0 0 0-11.31 0',
+      ];
+  }
+}
+
+/** "Router", "Mesh node or extender", "Outdoor access point". */
+export function accessPointIconLabel(icon: AccessPointIcon | undefined): string {
+  switch (icon) {
+    case 'wifi':
+      return 'Mesh node or extender';
+    case 'tower':
+      return 'Outdoor access point';
+    default:
+      return 'Router';
+  }
+}
 
 /** Enough measurements for a good map; the next-step hint stops there. */
 const AP_NOTE_ID: string = 'ap-note-field';
@@ -110,6 +171,9 @@ export struct FloorplanTab {
   private dragApFromX: number = 0;
   private dragApFromY: number = 0;
   @State private apNoteDraft: string = '';
+  @State private apIconDraft: string = 'router';
+  /** the point details' list of access points in range is open */
+  @State private nearbyOpen: boolean = false;
   @State private confirmDeletePoint: boolean = false;
   @State private confirmDeleteAp: boolean = false;
   @State private measuredW: number = 0;
@@ -402,16 +466,7 @@ export struct FloorplanTab {
       ctx.lineWidth = 2;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.roundRect(2, 14, 20, 8, 2);
-      ctx.stroke();
-      const paths: string[] = [
-        'M6.01 18H6',
-        'M10.01 18H10',
-        'M15 10v4',
-        'M17.84 7.17a4 4 0 0 0-5.66 0',
-        'M20.66 4.34a8 8 0 0 0-11.31 0',
-      ];
+      const paths: string[] = accessPointIconPaths(ap.icon);
       for (const commands of paths) {
         ctx.stroke(new Path2D(commands));
       }
@@ -498,6 +553,7 @@ export struct FloorplanTab {
       this.selectedId = ap.id;
       this.apNameDraft = ap.name;
       this.apNoteDraft = ap.note !== undefined ? ap.note : '';
+      this.apIconDraft = ap.icon !== undefined ? ap.icon : 'router';
       this.apX = ap.x;
       this.apY = ap.y;
       return;
@@ -533,6 +589,7 @@ export struct FloorplanTab {
     this.selectedId = ap.id;
     this.apNameDraft = ap.name;
     this.apNoteDraft = '';
+    this.apIconDraft = 'router';
   }
 
   private closeSelection(): void {
@@ -1017,6 +1074,58 @@ export struct FloorplanTab {
       .width('100%')
       .padding({ left: 12, right: 12, top: 8, bottom: 8 })
 
+      if (point.nearby !== undefined) {
+        Column({ space: 4 }) {
+          Row({ space: 4 }) {
+            Text(`${point.nearby.length} access point${point.nearby.length === 1 ? '' : 's'} in range`)
+              .fontSize(TEXT_XS)
+              .fontColor(palette().mutedForeground)
+            Blank()
+            AppIcon({
+              path: CHEVRON_DOWN,
+              iconSize: 14,
+              color: palette().mutedForeground,
+            })
+              .rotate({ angle: this.nearbyOpen ? 180 : 0 })
+          }
+          .width('100%')
+          .onClick(() => {
+            this.nearbyOpen = !this.nearbyOpen;
+          })
+
+          if (this.nearbyOpen) {
+            Scroll() {
+              Column({ space: 2 }) {
+                ForEach(point.nearby, (n: NearbyNetwork) => {
+                  Row({ space: 8 }) {
+                    Text(this.apNameOfBssid(n.bssid) !== undefined
+                      ? this.apNameOfBssid(n.bssid) as string
+                      : networkName(n.ssid))
+                      .fontSize(TEXT_XS)
+                      .fontColor(palette().foreground)
+                      .layoutWeight(1)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    Text(`${n.band !== 0 ? `${n.band} GHz · ` : ''}${n.signalStrength}%`)
+                      .fontSize(TEXT_XS)
+                      .fontColor(palette().mutedForeground)
+                  }
+                  .width('100%')
+                }, (n: NearbyNetwork) => n.bssid)
+              }
+              .alignItems(HorizontalAlign.Start)
+              .width('100%')
+            }
+            .constraintSize({ maxHeight: 144 })
+            .scrollBar(BarState.Off)
+            .width('100%')
+          }
+        }
+        .width('100%')
+        .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+        .border({ width: { top: 1 }, color: palette().border })
+      }
+
       Row() {
         Row({ space: 8 }) {
           AppSwitch({
@@ -1093,6 +1202,27 @@ export struct FloorplanTab {
             this.flushApSave(ap);
           },
         })
+        Text('Icon')
+          .fontSize(TEXT_XS)
+          .fontColor(palette().mutedForeground)
+        Row({ space: 4 }) {
+          ForEach(ACCESS_POINT_ICON_NAMES, (name: string) => {
+            Text(accessPointIconLabel(name as AccessPointIcon))
+              .fontSize(TEXT_XS)
+              .fontColor(this.apIconDraft === name ? palette().foreground : palette().mutedForeground)
+              .fontWeight(this.apIconDraft === name ? FontWeight.Medium : FontWeight.Normal)
+              .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+              .borderRadius(6)
+              .borderWidth(1)
+              .borderColor(this.apIconDraft === name ? palette().brand : palette().border)
+              .backgroundColor(this.apIconDraft === name ? palette().brandSoft : palette().surface)
+              .onClick(() => {
+                this.apIconDraft = name;
+                this.scheduleApSave(ap);
+              })
+          }, (name: string) => name)
+        }
+        .width('100%')
         Text('Note')
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
@@ -1175,6 +1305,11 @@ export struct FloorplanTab {
     return rgbaToString(colour.r, colour.g, colour.b, 1);
   }
 
+  private apNameOfBssid(bssid: string): string | undefined {
+    const doc: SurveyDocument | null = this.doc();
+    return apNameFor(bssid, doc !== null ? doc.apMapping : undefined);
+  }
+
   private apNameOf(point: SurveyPoint): string {
     const doc: SurveyDocument | null = this.doc();
     const name: string | undefined = doc !== null ? apNameFor(point.wifiData.bssid, doc.apMapping) : undefined;
@@ -1231,6 +1366,9 @@ export struct FloorplanTab {
       const note: string | undefined = cleanAccessPointNote(this.apNoteDraft);
       if (note !== undefined) {
         updated.note = note;
+      }
+      if (this.apIconDraft !== 'router') {
+        updated.icon = this.apIconDraft as AccessPointIcon;
       }
       aps.push(updated);
     }

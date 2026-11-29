@@ -28,9 +28,9 @@
 | **最大技术风险：WebGL 热图** | **已消除** | C++ NAPI 在 CPU 上逐位复刻了 WebGL 管线，含 premultiplied alpha 的「白纱」 |
 | **最大技术风险：iperf3** | **已绕开** | 鸿蒙无 iperf3 二进制，改为 C++ 自实现 iperf3 控制协议（1 338 行） |
 | **最大产品风险：Wi-Fi 硬件差异** | **中等，需真机验证** | 无 noise floor、BSSID 可能被随机化、必须授予位置权限 |
-| **功能缺口** | **一处，明确可估** | 上游 1.0.0 的「扫描全部 AP / Scanned signal 热图」尚未移植，估 4–5 人日 |
+| **功能缺口** | **已追平 1.0.0** | 「扫描全部 AP / Scanned signal 热图 / AP 标记图标」已移植并在模拟器上走查通过（见 §6.4） |
 
-一句话：**可行性问题可以结案。剩下的不是「能不能」，而是「要不要追平 1.0.0」以及「把 1:1 定义成可验收的清单」。**
+一句话：**可行性问题已结案，1.0.0 的功能差距也已补齐。剩下的只有真机上的 Wi-Fi 与 iperf3 数值验证。**
 
 ---
 
@@ -193,16 +193,16 @@ Tauri 2 桌面壳（desktop/src-tauri）                 ← 窗口只加载 lau
 2. **Scanned signal 热图**。Heat maps tab 新增一组图，可按「最佳 / 按频段 / 按 AP」拆分（`SCAN_SPLITS = ["best","band","accessPoint"]`）。取值规则：该点位所包含 AP 中的**最强信号**；听到了但一个都没有 → `0%`；没有扫描数据 → 该点位不参与。
 3. **AP 标记图标**（`router` / `wifi` / `tower`）+ 标记详情列出附近 BSSID + 点位表格分页修复。
 
-### 6.2 本工程当前状态
+### 6.2 追平前本工程状态（历史记录）
 
-| 检查项 | 结果 |
+| 检查项 | 追平前 |
 | --- | --- |
-| `scanNearby` / `Scanned signal` / `nearby` 命中 | **0**（未移植） |
-| `AccessPoint` 接口是否有 `icon` 字段 | **无**（`Types.ets:61-68` 只有 `id/x/y/name/note`） |
-| `schemaVersion` | 仍为 **2**（1.0.0 未升版 → **新旧 survey 文件仍双向兼容**） |
-| 表格分页 | 已实现 25 行/页（`PAGE_SIZE = 25`），但需核对 1.0.0 的分页修复是否适用 |
+| `scanNearby` / `Scanned signal` / `nearby` 命中 | 0（未移植） |
+| `AccessPoint` 接口是否有 `icon` 字段 | 无（`Types.ets` 只有 `id/x/y/name/note`） |
+| `schemaVersion` | 仍为 **2**（1.0.0 未升版 → 新旧 survey 文件仍双向兼容） |
+| 表格分页 | 已实现 25 行/页（`PAGE_SIZE = 25`） |
 
-### 6.3 追平工时估算
+### 6.3 追平工时估算（原计划）
 
 | 工作项 | 内容 | 估时 |
 | --- | --- | --- |
@@ -211,6 +211,32 @@ Tauri 2 桌面壳（desktop/src-tauri）                 ← 窗口只加载 lau
 | 热图 | `HeatmapsTab` 增「Scanned signal」分组与 best/band/AP 切换、空态文案 | 2 人日 |
 | 详情联动 | 点位详情 / AP 详情列出附近 AP；标记图标选择（3 个图标，`Path` 手绘） | 1 人日 |
 | **合计** | 纯 ArkTS，**不需动 C++** | **≈5 人日** |
+
+### 6.4 追平结果（已完成）
+
+分支 `feat/upstream-1.0.0`。全部为纯 ArkTS，C++ 层未改动。
+
+| 层 | 文件 | 内容 |
+| --- | --- | --- |
+| 类型 | `model/Types.ets` | 新增 `NearbyNetwork`、`AccessPointIcon`；`AccessPoint.icon?`、`SurveyPoint.nearby?`、`SurveyDocument.scanNearby`、`MeasurementFields.nearby/nearbyNote` |
+| 读写 | `model/Schema.ets` | `parseNearbyNetwork` / `parseNearbyList` / `parseAccessPointIcon`；`scanNearby` 与 `icon` 的宽松读取与写回（`icon` 为默认 `router` 时省略，与上游一致） |
+| 默认 | `model/Defaults.ets` | 新 survey `scanNearby: false` |
+| 运算 | `model/SurveyOps.ets`、`store/AppStore.ets` | `scanNearby` 进入 `copyPartKeys('speed')`、patch、设置签名与 `assignPatch`；`clonePoint`/`addPoint` 复制 `nearby`，`cloneSurvey` 复制 `icon` |
+| 逻辑 | `model/NearbyNetworks.ets`（新增） | 逐函数移植 `nearby-networks.ts`：`toNearbyNetworks`、`hasScans`、`scannedNetworks`、`ownNetwork`、`SCAN_SPLITS`、`scanMapSpecs`、`networkName`、`radioLabel`、`scanValue` |
+| 采集 | `wifi/WifiScanner.ets`、`wifi/Measurement.ets` | `scanWifi(fresh)` 先 `scan()` 再等 3 s 让结果落到 `getScanInfoList()`；测量在读取 Wi-Fi **之前**执行扫描（扫描会短暂占用射频），失败只记为 warning，点位仍保存 |
+| 渲染 | `heatmap/HeatmapRender.ets` | `HeatmapSpec.include/scanned`；扫描图取 `scanValue`，空态 `None of the points in use has a scan.`，标题 `Scanned signal: <label> (<unit>)` |
+| 界面 | `tabs/HeatmapsTab.ets` | Show 区新增「Scanned signal」勾选；网络下拉 + 最佳/按频段/按 AP 三态；扫描图并入画廊 |
+| 界面 | `tabs/FloorplanTab.ets` | `accessPointIconPaths/Label`、`ACCESS_POINT_ICON_NAMES`；标记按 `ap.icon` 绘制；标记详情新增图标选择；点位详情新增可展开的「N access points in range」 |
+| 界面 | `tabs/SpeedSettings.ets` | 新增「Scan all access points」开关（含说明），放在测量模式之后、测速设置之外 |
+
+走查发现并修掉的两个真实缺陷：
+
+1. **`migrateUnmeasuredTests` 丢字段**：`schemaVersion < 2`（含没有 `meta` 的旧文件与上游演示文件）时该迁移重建点位对象，原先未带 `nearby`，导致扫描数据在加载时被静默丢弃。
+2. **默认网络选错**：`pickedNetwork` 用 `''` 同时表示「未选」和「隐藏网络」，于是默认落在 `(no name)` 上。改为独立的 `networkPicked` 标志。
+
+模拟器（Harmony_Tablet_26 / HarmonyOS 7.0.0）走查结论：Scanned signal 勾选项与分组出现、默认网络为 survey 自身网络、按 AP 拆分按 radio 出图（标题含频段与 MAC）、AP 标记图标随 `icon` 变化、点位详情列出附近 AP（含隐藏网络显示为 `(no name)`）、设置页开关状态正确。
+
+> 未验证：真实 Wi-Fi 扫描（模拟器无射频）与 iperf3 数值。见 §7。
 
 ---
 
@@ -256,9 +282,9 @@ Tauri 2 桌面壳（desktop/src-tauri）                 ← 窗口只加载 lau
 
 | 阶段 | 内容 | 产出 |
 | --- | --- | --- |
-| **P0（现在）** | 结案可行性；把 D1–D9 写入验收标准 | 本文档 |
-| **P1** | 追平 1.0.0：`nearby-networks` 数据层 → 采集 → Scanned signal 热图 → 详情联动 | 功能对齐 1.0.0 |
-| **P2** | 真机验证 + iperf3 数值对表 | 验证报告 |
+| **P0** | 结案可行性；把 D1–D9 写入验收标准 | 本文档 |
+| **P1（已完成）** | 追平 1.0.0：`nearby-networks` 数据层 → 采集 → Scanned signal 热图 → 详情联动 | 分支 `feat/upstream-1.0.0`，见 §6.4 |
+| **P2（下一步）** | 真机验证 + iperf3 数值对表 | 验证报告 |
 | **P3** | 收尾：D6 导出分辨率、签名、发布 | 可分发 HAP |
 
 ---

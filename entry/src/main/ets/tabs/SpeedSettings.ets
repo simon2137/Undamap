@@ -44,6 +44,8 @@ const MONO_FONT: string = 'monospace';
 
 const IPERF_HELP: string =
   'Extra iperf3 options for this test, separated by spaces, for example -P 4 for four parallel streams. The server, port and duration come from the settings above. See https://iperf.fr/iperf-doc.php for the options.';
+const SCAN_HELP: string =
+  'The signal reading is from the one access point this computer is connected to. With this on, each spot also records every access point in range, on every band, so the Heat maps tab can show what each of them covers. Adds about 5 seconds per spot. Leave it off for a home with one router.';
 const UDP_HELP: string =
   '-b 100M caps the fixed-rate (UDP) tests at 100 Mbps, which is safe on most networks. If your UDP results sit at exactly 100 Mbps, raise it (for example -b 500M).';
 const SERVER_HELP: string =
@@ -164,6 +166,7 @@ export struct SpeedSettings {
   build() {
     Column({ space: 20 }) {
       this.measureMode()
+      this.scanRow()
       if (this.rev >= 0 && this.measureSpeed()) {
         this.serverRow()
         this.checklist()
@@ -327,6 +330,47 @@ export struct SpeedSettings {
     .borderWidth(1)
     .borderColor(palette().border)
     .alignItems(HorizontalAlign.Start)
+  }
+
+  /* ---------- scanning every access point ---------- */
+
+  private scanNearby(): boolean {
+    const doc = AppStore.doc;
+    return doc !== null ? doc.scanNearby : false;
+  }
+
+  private setScanNearby(on: boolean): void {
+    const patch: SettingsPatch = { scanNearby: on };
+    AppStore.patchSettings(patch);
+  }
+
+  @Builder
+  scanRow() {
+    Column({ space: 6 }) {
+      FormRow({
+        label: 'Scan all access points',
+        help: SCAN_HELP,
+      }) {
+        this.scanField()
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  scanField() {
+    Row({ space: 10 }) {
+      AppSwitch({ checked: this.scanNearby(), onToggle: (on: boolean) => {
+        this.setScanNearby(on);
+      } })
+      Text(this.scanNearby() ? 'Scanned at each spot' : 'Not scanned')
+        .fontSize(TEXT_SM)
+        .fontColor(palette().foreground)
+        .onClick(() => {
+          this.setScanNearby(!this.scanNearby());
+        })
+    }
   }
 
   /* ---------- test duration ---------- */

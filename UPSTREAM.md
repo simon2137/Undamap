@@ -11,9 +11,12 @@ This app is a HarmonyOS port of **wifi-heatmapper**:
 | Ported version | **0.10.0** |
 | Ported commit | `1543e3a` — *Access point markers on the floor plan (#154) (#157)* |
 | Ported on | 2026-11-22 |
+| Caught up to | **1.0.0** (`0bf59fb`, 2026-11-28) on 2026-11-29 — scanning every access point in range, scanned-signal heat maps, marker icons |
 
-The full source of that commit is kept at `reference/upstream/` (read-only, no
-`.git`), so the port can always be compared with what it was ported from.
+The full source of the 0.10.0 commit is kept at `reference/upstream/`
+(read-only, no `.git`), so the port can always be compared with what it was
+ported from. The 1.0.0 changes are described in
+[docs/port-feasibility.md](docs/port-feasibility.md) §6.
 
 ## Keeping the port up to date
 

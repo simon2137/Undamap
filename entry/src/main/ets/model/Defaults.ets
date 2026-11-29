@@ -154,6 +154,7 @@ export function defaultSurvey(floorPlan: string): SurveyDocument {
     accessPoints: [],
     testDuration: 5,
     udpTests: false, // TCP only: half the time per spot
+    scanNearby: false, // one router at home needs no scan
     nextPointNum: 1,
     dimensions: dimensions,
     radiusDivider: null,

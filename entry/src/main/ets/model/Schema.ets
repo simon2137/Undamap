@@ -12,6 +12,7 @@ import {
   JsonObject,
   JsonValue,
   AccessPoint,
+  AccessPointIcon,
   ApMapping,
   Dimensions,
   Gradient,
@@ -19,6 +20,7 @@ import {
   IperfCommands,
   IperfResults,
   IperfTestProperty,
+  NearbyNetwork,
   SurveyDocument,
   SurveyFileMeta,
   SurveyPoint,
@@ -203,6 +205,58 @@ export function parseWifiResults(v: JsonValue | undefined): WifiResults {
 
 /* ---------- survey points and access points ---------- */
 
+/** The icons a marker can have, as the file stores them. */
+const ACCESS_POINT_ICONS: string[] = ['router', 'wifi', 'tower'];
+
+function parseAccessPointIcon(v: JsonValue | undefined): AccessPointIcon | undefined {
+  if (typeof v !== 'string') {
+    return undefined;
+  }
+  return ACCESS_POINT_ICONS.indexOf(v as string) === -1
+    ? undefined
+    : v as AccessPointIcon;
+}
+
+/**
+ * One access point radio a scan heard. An entry without a bssid cannot be
+ * told apart from another, so it is dropped (nearby-networks.ts upstream).
+ */
+export function parseNearbyNetwork(v: JsonValue | undefined): NearbyNetwork | null {
+  const rec: JsonObject | null = objectOr(v);
+  if (rec === null) {
+    return null;
+  }
+  const bssid: JsonValue | undefined = rec['bssid'];
+  if (typeof bssid !== 'string' || (bssid as string).length === 0) {
+    return null;
+  }
+  const nearby: NearbyNetwork = {
+    ssid: strOr(rec['ssid'], ''),
+    bssid: bssid as string,
+    rssi: numOr(rec['rssi'], 0),
+    signalStrength: numOr(rec['signalStrength'], 0),
+    channel: numOr(rec['channel'], 0),
+    band: numOr(rec['band'], 0),
+    channelWidth: numOr(rec['channelWidth'], 0),
+  };
+  return nearby;
+}
+
+/** A point's scan: unusable entries are dropped, the rest is kept. */
+export function parseNearbyList(v: JsonValue | undefined): NearbyNetwork[] | undefined {
+  if (!Array.isArray(v)) {
+    return undefined;
+  }
+  const out: NearbyNetwork[] = [];
+  for (const item of v as JsonValue[]) {
+    const n: NearbyNetwork | null = parseNearbyNetwork(item);
+    if (n !== null) {
+      out.push(n);
+    }
+  }
+  return out;
+}
+
 function parseSurveyPoint(v: JsonValue | undefined): SurveyPoint | null {
   const rec: JsonObject | null = objectOr(v);
   if (rec === null) {
@@ -238,6 +292,10 @@ function parseSurveyPoint(v: JsonValue | undefined): SurveyPoint | null {
     if (cleaned !== undefined) {
       point.label = cleaned;
     }
+  }
+  const nearby: NearbyNetwork[] | undefined = parseNearbyList(rec['nearby']);
+  if (nearby !== undefined) {
+    point.nearby = nearby;
   }
   return point;
 }
@@ -275,6 +333,10 @@ function parseAccessPoint(v: JsonValue | undefined): AccessPoint | null {
     if (cleaned !== undefined) {
       ap.note = cleaned;
     }
+  }
+  const icon: AccessPointIcon | undefined = parseAccessPointIcon(rec['icon']);
+  if (icon !== undefined) {
+    ap.icon = icon;
   }
   return ap;
 }
@@ -553,6 +615,7 @@ function migrateUnmeasuredTests(doc: SurveyDocument): SurveyDocument {
       timestamp: point.timestamp,
       isEnabled: point.isEnabled,
       label: point.label,
+      nearby: point.nearby,
     });
   }
   doc.surveyPoints = points;
@@ -697,6 +760,7 @@ export function parseSurveyFile(text: string, floorPlan: string): ParsedSurvey {
     iperfServerAdrs: strOr(rec['iperfServerAdrs'], ''),
     testDuration: numOr(rec['testDuration'], 5),
     udpTests: boolOr(rec['udpTests'], true),
+    scanNearby: boolOr(rec['scanNearby'], false),
     apMapping: mappings,
     accessPoints: accessPoints,
     nextPointNum: nextPointNum,
@@ -776,6 +840,25 @@ function pointToJson(point: SurveyPoint): JsonObject {
   if (point.label !== undefined && point.label !== '') {
     out['label'] = point.label;
   }
+  if (point.nearby !== undefined) {
+    const list: JsonValue[] = [];
+    for (const n of point.nearby) {
+      list.push(nearbyToJson(n));
+    }
+    out['nearby'] = list;
+  }
+  return out;
+}
+
+function nearbyToJson(n: NearbyNetwork): JsonObject {
+  const out: JsonObject = {};
+  out['ssid'] = n.ssid;
+  out['bssid'] = n.bssid;
+  out['rssi'] = n.rssi;
+  out['signalStrength'] = n.signalStrength;
+  out['channel'] = n.channel;
+  out['band'] = n.band;
+  out['channelWidth'] = n.channelWidth;
   return out;
 }
 
@@ -787,6 +870,10 @@ function accessPointToJson(ap: AccessPoint): JsonObject {
   out['name'] = ap.name;
   if (ap.note !== undefined && ap.note !== '') {
     out['note'] = ap.note;
+  }
+  // an empty note and the default icon are left out, as upstream does
+  if (ap.icon !== undefined && ap.icon !== 'router') {
+    out['icon'] = ap.icon;
   }
   return out;
 }
@@ -856,6 +943,7 @@ export function surveyToJson(doc: SurveyDocument): string {
   out['iperfServerAdrs'] = doc.iperfServerAdrs;
   out['testDuration'] = doc.testDuration;
   out['udpTests'] = doc.udpTests;
+  out['scanNearby'] = doc.scanNearby;
   const mappings: JsonValue[] = [];
   for (const mapping of doc.apMapping) {
     const entry: JsonObject = {};

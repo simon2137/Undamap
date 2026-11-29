@@ -17,6 +17,15 @@ import { getLogger } from '../common/Log';
 
 const logger = getLogger('wifi');
 
+/** How long a fresh scan gets to land in getScanInfoList(). */
+const SCAN_SETTLE_MS: number = 3000;
+
+function delay(ms: number): Promise<void> {
+  return new Promise<void>((resolve: () => void): void => {
+    setTimeout(resolve, ms);
+  });
+}
+
 /** The message the web app shows when there is no connection. */
 export const NOT_CONNECTED_MESSAGE: string = 'Wi-Fi is off or not connected to a network.';
 const LOCATION_MESSAGE: string =
@@ -103,14 +112,26 @@ export class WifiScanner {
     }
   }
 
-  /** Nearby networks, strongest first, the current one marked. */
-  static async scanWifi(): Promise<WifiScanResults> {
+  /**
+   * Nearby networks, strongest first, the current one marked.
+   *
+   * With `fresh` the system is asked to scan now instead of returning what
+   * it last saw: a measurement does that once, before the speed test, when
+   * the survey scans (lib/nearby-networks.ts upstream). A stale list would
+   * claim the access points of the last spot.
+   */
+  static async scanWifi(fresh: boolean = false): Promise<WifiScanResults> {
     if (WifiScanner.isMock()) {
       return { SSIDs: MockWifi.neighbourhood(), reason: '' };
     }
     try {
       if (!(await WifiScanner.isWifiOn())) {
         return { SSIDs: [], reason: NOT_CONNECTED_MESSAGE };
+      }
+      if (fresh) {
+        await WifiScanner.rescan();
+        // the system needs a moment before the new results are in the list
+        await delay(SCAN_SETTLE_MS);
       }
       const current = await WifiScanner.getWifi();
       const currentBssid: string = current.SSIDs.length > 0 ? current.SSIDs[0].bssid : '';

@@ -22,6 +22,7 @@ import {
   toDisplayRange,
 } from '../model/HeatmapModel';
 import { getColorAt, pointValueText, Rgba, rgbaToString } from './Gradient';
+import { scanValue } from '../model/NearbyNetworks';
 import { metricFormatter, percentageToRssi } from '../model/Format';
 import { accessPointName, sanitizeFilename } from '../model/Schema';
 import { SurveyStore } from '../store/SurveyStore';
@@ -34,6 +35,10 @@ export interface HeatmapSpec {
   metric: string;
   property: string;
   title: string;
+  /** a scanned map: the access points (BSSIDs) it takes the strongest of */
+  include?: string[];
+  /** a scanned map's caption is "Scanned signal: <title> (<unit>)" */
+  scanned?: boolean;
 }
 
 export interface HeatmapGeometry {
@@ -89,6 +94,23 @@ const planCache: Map<string, PlanRaster> = new Map<string, PlanRaster>();
 export class HeatmapRender {
   /** The points that feed a map, in survey order (enabled, with a value). */
   static dataFor(doc: SurveyDocument, spec: HeatmapSpec): MapDatum[] {
+    const include: string[] | undefined = spec.include;
+    if (include !== undefined) {
+      // a scanned map: the strongest signal of the access points it includes,
+      // 0 for a point whose scan heard none of them (lib/Heatmaps.tsx dataFor)
+      const scanned: MapDatum[] = [];
+      for (const point of doc.surveyPoints) {
+        if (!point.isEnabled) {
+          continue;
+        }
+        const value: number | null = scanValue(point, include);
+        if (value === null) {
+          continue;
+        }
+        scanned.push({ x: point.x, y: point.y, value: value, signalStrength: value });
+      }
+      return scanned;
+    }
     const parsed = parseHeatmapKey(spec.key);
     const out: MapDatum[] = [];
     for (const point of doc.surveyPoints) {
@@ -151,6 +173,10 @@ export class HeatmapRender {
       return empty;
     }
     const data: MapDatum[] = HeatmapRender.dataFor(doc, spec);
+    if (spec.include !== undefined && data.length === 0) {
+      empty.error = 'None of the points in use has a scan.';
+      return empty;
+    }
     if (spec.metric !== 'signalStrength' && data.length === 0) {
       empty.error = spec.metric === 'snr'
         ? 'None of the points in use has a noise reading.'
@@ -592,7 +618,9 @@ export class HeatmapRender {
     const fontPx: number = geometry.fontPx;
     const captionY: number = geometry.margin + geometry.h + geometry.captionH / 2 + geometry.margin / 2;
     let title: string = spec.title;
-    if (spec.metric === 'signalStrength') {
+    if (spec.include !== undefined) {
+      title = `Scanned signal: ${spec.title} (${asPercentage ? '%' : 'dBm'})`;
+    } else if (spec.metric === 'signalStrength') {
       title = asPercentage ? 'Signal strength (%)' : 'Signal strength (dBm)';
     } else if (spec.property === 'snr') {
       title = 'Signal-to-noise ratio (dB)';
