@@ -131,9 +131,15 @@ The upstream project is recorded in [UPSTREAM.md](UPSTREAM.md), and
 commit. The reference source of that commit is kept in `reference/upstream`.
 
 [docs/port-feasibility.md](docs/port-feasibility.md) records how far the port
-is from upstream (currently 0.10.0 against upstream 1.0.0), what the remaining
-work is, and the accepted UI deviations (D1–D9) — the list to check a UI change
-against.
+is from upstream (currently caught up to 1.0.0), what the remaining work is,
+and the accepted UI deviations (D1–D9) — the list to check a UI change against.
+
+[docs/ui-parity-plan.md](docs/ui-parity-plan.md) is the verification plan for
+the interface itself: how the desktop app's live DOM is measured against the
+port's layout tree at the same viewport width (1440×889), the deviations found
+so far with their code causes, the four-level acceptance thresholds, and the
+order to fix them in. The measuring scripts are in
+[`scripts/ui-parity/`](scripts/ui-parity/README.md).
 
 ## Licence
 

@@ -1,0 +1,298 @@
+# UI 复刻验证计划
+
+本文回答一个问题：**怎么证明鸿蒙版与桌面版 1.0.0 在界面上是同一个界面**，以及按什么顺序把现有偏差磨掉。
+
+上一轮（`docs/port-feasibility.md` §6.4）追平了 1.0.0 的**功能**。这一轮要处理的是**结构与视觉**。结论先说：现在的差异不是"看起来差不多"的主观判断问题，而是可以量化、可以复跑、可以逐条验收的工程问题——因为桌面版把界面通过 `http://127.0.0.1:<port>/` 暴露出来，可以直接取到活体 DOM 的每一个矩形。
+
+---
+
+## 1. 为什么"1:1"以前做不到，现在可以
+
+| 以前 | 现在 |
+| --- | --- |
+| 只能人眼看两张截图，说不出差在哪、差多少 | 桌面侧用 Playwright 读 `getBoundingClientRect()` 与 `getComputedStyle()`；鸿蒙侧用 `devecocli ui layout --format json` 读布局树 |
+| 两侧视口宽度不同（1280 vs 1440），差异混着缩放，无法归因 | 把对照视口固定成 **1440×889**（桌面窗口可调，平板内容区正好是 1440×889 vp），宽度从变量里消掉 |
+| 差异记在文档里，改完不知道有没有改好 | 每次改完重跑三个脚本，出同一张对比表，数值自己说话 |
+
+关键一步是**把视口对齐**。桌面版是 Tauri 套 WebView2，UI 就是同一套 Next.js 页面，窗口内容区默认 1280×860（`desktop/src-tauri/src/main.rs:552`），但可以拉大；页面内容列上限 `max-w-[1440px]`。平板模拟器物理分辨率 2880×1920、密度 2.0，内容区 1440×917 vp（减掉 43vp 状态栏后 1440×889）。所以：
+
+> **桌面 1440×889 CSS px  ⇄  鸿蒙 1440×889 vp**
+
+这不是近似，是同一个布局宽度。实测验证：Settings 页 1024 宽的居中列，两侧正文都从 **x=208** 开始，控件列都从 **x=520** 开始，一模一样。而按桌面默认 1280 宽比，桌面是 128、鸿蒙是 208——差出来的 80 纯粹是视口宽度，不是缺陷。
+
+**单位约定**：1 vp 与 1 CSS px 在这里可以直接相减（两者都是密度无关的逻辑像素），所以下文所有差值单位写"vp/px"，两个数可以直接比。
+
+---
+
+## 2. 度量协议（可复跑）
+
+三个脚本在 `scripts/ui-parity/`，只做测量，不改界面。
+
+### 2.1 桌面侧基准
+
+```bash
+# 1) 启动已安装的 1.0.0（D:\Program Files\WiFi Heatmapper\wifi-heatmapper.exe）
+# 2) 找到它这一轮的服务端口（随机分配，归 node 进程所有）
+#    Get-NetTCPConnection -State Listen | ? LocalAddress -eq '127.0.0.1'
+# 3) 采集
+PLAYWRIGHT_CORE=<...>/node_modules/playwright-core \
+PLAYWRIGHT_CHROMIUM=<...>/ms-playwright/chromium-1223/chrome-win64/chrome.exe \
+node scripts/ui-parity/measure-desktop.mjs --port 14140
+```
+
+产出 `.cache/ui-parity/desktop-<tab>.json`（几何+样式）与 `desktop-<tab>.png`（整页截图），四个页签各一份。默认视口 1440×889，可用 `--width/--height` 改。
+
+脚本用**真实鼠标点击**切页签：Radix 的 `TabsTrigger` 只认 pointer 事件，`element.click()` 不会触发切换（这一点踩过，四个页签都采成同一页）。
+
+### 2.2 鸿蒙侧基准
+
+```bash
+DEVECOCLI=<...>/devecocli.cmd node scripts/ui-parity/measure-harmony.mjs --tab 1
+```
+
+`--tab 0..3` 会先点该页签再采集。产出 `.cache/ui-parity/harmony-tab<N>.json` 与截图。
+
+两个必须知道的坑：
+
+- **`bounds` 是 `[left, top, right, bottom]` 物理像素**，不是 `[x, y, w, h]`。脚本已按密度换算成 vp 的 `{left, top, width, height}`，并保留原始物理值便于核对。
+- **窗口 id 每次重启都变**。脚本每次都重新查 `ui window list`，不要缓存。
+- 截图必须用 `.jpeg` 后缀：`snapshot_display -f x.png` 会直接报 `suffix must be .jpeg`。
+
+### 2.3 对比
+
+```bash
+node scripts/ui-parity/compare.mjs --all --threshold 3 --out .cache/ui-parity/report.md
+```
+
+按文本内容配对两侧节点，输出 `dx`（左对齐或右对齐取较小者）、`dW`、`dH`、`dyTop`。
+
+**这个脚本是筛查器，不是判据。** 它有两类已知误报，读报告时必须自己判断：
+
+1. 桌面 `title=` / `aria-label`（如 "Dark theme"、"Zoom in (+)"、"Enlarge"）不是渲染文本，鸿蒙侧不会有对应文字节点——这是**正确的**，不是缺失。
+2. 同一段文字两侧拆分方式不同（桌面把 "Survey points" 和徽标渲染在同一个 trigger 里，`textContent` 出来是 "Survey points18"）。脚本已做去数字/去标点归一化，但重复条目（如每个点一个 "Rename this point"）仍需人工忽略。
+
+真正的判据是下面第 4 节的验收门槛，由人工按表核对。
+
+---
+
+## 3. 已确认的结构与视觉偏差
+
+以下全部是**同视口（1440×889）实测**，即排除视口宽度后的真实缺陷。按严重程度排序。
+
+### S1 · 热图区宽度塌陷 —— 结构性，最严重
+
+| | 桌面 | 鸿蒙 |
+| --- | --- | --- |
+| 侧栏 | `[24,205,256,596]` | 256 vp ✓ |
+| 热图容器 | `[304,205,**1112**,796]` | `[304,246.5,**534**,369.5]` |
+
+鸿蒙的热图只有可用宽度（1440-24-256-24=1136）的 **47%**，且高度按 4:3 缩小到 369.5。
+
+**根因**（`entry/src/main/ets/tabs/HeatmapsTab.ets:1408`）：
+
+```ts
+.width('48%')          // 鸿蒙：写死百分比
+.margin({ bottom: 16, right: '2%' })
+```
+
+而上游 `src/components/Heatmaps.tsx:921` 是：
+
+```tsx
+"grid gap-5",
+wanted.length <= 1 ? "grid-cols-1" : "md:grid-cols-2 2xl:grid-cols-3"
+```
+
+即：**只有一张热图时占满整行**；多张时按容器列宽均分，不是按百分比。1440 视口下 `2xl`（≥1536）不触发，所以是 2 列。
+
+**修复**：把 `Flex` + `width('48%')` 改成按数量的列数——`count<=1` 用 `width('100%')`，否则 `width('calc((100% - 20) / 2)')` 等价写法（ArkUI 用 `layoutWeight(1)` 配 Row 更稳）。验收：单图宽度 = 1112 ±2vp。
+
+### S2 · 品牌 logo 二次缩放 —— 视觉最明显
+
+放大对照（`cmp-logo3.png`）可见：鸿蒙侧 logo 明显更大、图形溢出 24×24 框、且位置偏上。
+
+**根因**（`entry/src/main/ets/components/Ui.ets:142`）：
+
+```ts
+Shape() { /* Path 命令已经是 vp 坐标，M4.5 12.5 … */ }
+  .width(this.iconSize)      // 24
+  .height(this.iconSize)
+  .scale({ x: vpRatio() * this.iconSize / 24, y: ... })   // 再乘一次密度
+```
+
+`Path().commands()` 里的数字按 vp 解释，`Shape` 的宽高也已是 24vp，此时再 `.scale(density)` 等于把 24 放大到 48。同一文件第 116-120 行的注释说明作者曾经为了"让 dot 跟弧线同网格"改用 Path，但 `scale` 遗留下来了。
+
+**修复**：删掉 `.scale(...)`（或改成 `scale({x:1,y:1})`）。验收：logo 外接框 24×24，弧线端点与桌面 SVG 逐点重合（可放大截图目测）。
+
+### S3 · 页签活动下划线缺失/不可见
+
+桌面：`::after` 是 `width: 67.48px, height: 2px, bottom: 0, background: rgb(109,84,207)`，即文字宽度、2px、贴头部底边、品牌紫。鸿蒙 `tabItem` 已有 `Row().height(2).borderRadius(1).backgroundColor(brand)`，但截图（`cmp-header.png`）里看不到。
+
+**根因待定**，两个候选：`Stack({alignContent: Alignment.Bottom})` 里那个 2px `Row()` 没有宽度约束，被压成 0；或者被 `padding({left:12,right:12})` 裁掉。需要一次最小复现：给 `Row()` 加 `.width('100%')` 后重测。
+
+**验收**：活动页签下划线可见，宽度 = 文字宽度 ±2vp，2vp 高，贴底。
+
+### S4 · 日期时间格式不符
+
+| | 桌面（实测） | 鸿蒙（实测） |
+| --- | --- | --- |
+| Last measured | `10月25日, 18:12` | `10/25/2026, 6:12:45 PM` |
+
+桌面 `src/components/layout/SurveyBar.tsx:12` 的 `measuredAt()` 规则很具体：
+
+```ts
+const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });   // 无秒
+if (d.toDateString() === now.toDateString()) return time;                        // 今天：只给时间
+const date = d.toLocaleDateString([], { day:"numeric", month:"short",
+  ...(d.getFullYear() !== now.getFullYear() && { year: "numeric" }) });          // 非今年才带年
+return `${date}, ${time}`;
+```
+
+鸿蒙 `entry/src/main/ets/model/Format.ets:279` 直接 `toLocaleString()`，于是出现秒、带年份、12 小时制。
+
+**修复**：照抄 `measuredAt()` 的三条规则（今天只时间 / 同年省略年 / `2-digit` 时+分）。同处还有 `PointsTab.ets:1321`、`HeatmapRender.ets:640` 用裸 `toLocale*`，一并按上游对应实现改。
+
+### S5 · 平台专属文案（已核实：处理正确，需登记为例外）
+
+桌面 Settings 页有 `No sudo password needed here: Windows reads the signal without it.`（`SettingsEditor.tsx:96`，仅当 `status.desktopApp && !needsSudo` 时出现）。
+
+**已核实**：鸿蒙侧**没有**渲染这句（全量检索 `entry/src/main/ets` 无 "Windows reads" / "No sudo password" 命中）。这是**正确**的——鸿蒙版没有 sudo 概念，README 已声明"无 sudo 密码行"。因此在 Settings 的"Scan all access points"下方，桌面比鸿蒙多一段文字，属**合法平台差异**，应写进 D 表例外，而不是当缺陷修。
+
+但同类风险仍需清查：上游有大量按 `status.docker` / `status.mockMode` / `macosHelper` / `platform` 分支的文案。已检索到 `docker` / `Docker` 出现在 `AboutDialog.ets` 与 `ReportProblemDialog.ets`——那是介绍上游工程形态的说明文字，需人工确认在鸿蒙语境下是否仍成立（"这个应用也能跑在 Docker 里"对鸿蒙用户无意义）。
+
+**判据**：主界面（四个页签 + survey bar）不得出现 `sudo`、`Windows`、`macOS`、`Docker`、`iw`、`wdutil`、`netsh`；About / 报告问题弹窗内的说明性提及可保留，但需逐句确认语义仍成立。
+
+### S6 · 头部图标与右侧锚定
+
+| 元素 | 桌面（1440 视口） | 鸿蒙 |
+| --- | --- | --- |
+| 主题按钮 | `[1136,10,36,36]` | `Row [1288,46,40,40]` |
+| About | `[1176,10,36,36]` | `Row [1332,46,40,40]` |
+| GitHub | `[1216,8,40,40]` | `Row [1376,46,40,40]` |
+
+桌面主题/About 是 **36×36**、GitHub 是 40×40；鸿蒙三个统一 40×40。距右边缘：桌面 GitHub 右边界 1256（1440-184），鸿蒙 1416（1440-24）。注意桌面头部内容有 `max-w-[1440px]` 内边距 24，1440 视口下正好贴满，所以右侧应为 1440-24-40=1376 ✓——这一项**鸿蒙是对的**，差异只在 36 vs 40 的按钮尺寸。
+
+**修复**：主题/About 按钮 36×36，图标 16。验收：`[1136,10,36,36]` 与 `[1176,10,36,36]`。
+
+### S7 · 字体（D1，只能收敛不能消除）
+
+上游 `globals.css:227` 的字体栈是 `ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, ...`，**没有内嵌字体文件**（已确认 `public/` 与 `src/` 下无 woff/ttf）。Windows 上落到 Segoe UI，鸿蒙只有 HarmonyOS Sans。
+
+已观测到的后果：同一 14px 文本，桌面 "Floor plan" 宽 63.4px，鸿蒙 64.5vp；"Wi-Fi Heatmapper" 15px/600 桌面 132.8px，鸿蒙 127vp。差 1–6vp，会累积成换行点差异。
+
+**结论**：这一项不追求像素相等，只要求（a）字号/字重/行高比例一致；（b）同段落换行位置一致；（c）单行文本宽度差 ≤ 3%。已在 `port-feasibility.md` D1 登记。
+
+### S8 · 逐项小差（需逐条核对）
+
+| 项 | 桌面 | 鸿蒙 | 动作 |
+| --- | --- | --- | --- |
+| 头部高度 | 57（56+1px 边框） | 56 + 1 边框 ✓ | 确认边框不叠加 |
+| 页签文字宽 | Floor plan 63.4 | 64.5 | S7 范畴 |
+| 页签区起点 | 212.8 | 219 | 品牌宽度差导致，S7 范畴 |
+| 日期时间 | `10月25日, 18:12` | `10/25/2026, 6:12:45 PM` | 见 S4 |
+| 开关尺寸 | 44×24 | 待测（布局树里 Stack 为 44×24） | 核对 |
+| Settings 分区标题 | 16px/600 | 21vp 高（含行高） | 核对行高 |
+| Delete 按钮 | `variant="outline"` 灰描边 | 实测红色（`destructive`） | **确认是否上游本意** |
+
+最后一项值得单独说：上游 `MediaDropdown.tsx:232` 的删除按钮是 `variant="outline"`，不是 destructive；鸿蒙 `SettingsTab.ets:195` 用了 `variant: 'destructive'`，截图里是红底。这是**语义/视觉双重不一致**，应改成 outline。但它也可能是刻意增强可发现性——需要你定。
+
+### S9 · 侧栏纵向节奏漂移
+
+同视口下 Heat maps 侧栏各区块的 `top` 与桌面逐项对比（已减 43vp 状态栏）：
+
+| 区块 | 桌面 top | 鸿蒙 top | dy |
+| --- | --- | --- | --- |
+| 页标题 Heat maps | 141 | 148 | +7.0 |
+| Show | 205 | 204 | −1.5 |
+| Signal-to-noise ratio | 259 | 258 | −0.5 |
+| Speed | 299 | 293 | −6.0 |
+| Colour scales | 455 | 437 | −18.0 |
+| Labels | 555 | 526 | −29.5 |
+| Show readings at points | 581 | 560 | −21.0 |
+| Radius | 665 | 638 | −27.0 |
+| Signal legend in percent | 737 | 722 | −15.0 |
+
+漂移在 −29.5 … +7 之间来回，不是单一常量偏移，说明是**多个间距项各自不一致后累积**。已能定位的两个来源：
+
+- 页标题：桌面 h1 高 28（18px/1.56 行高），鸿蒙 21vp → 后续内容整体上移 7。
+- 段落间距：桌面侧栏区块之间是 `space-y` 系列（如 `Show` 与首个选项 26、`Speed` 与首个选项 32），鸿蒙用 `Column({space:20})` 加逐项 margin，累加后差 10–20。
+
+**修复方式**：不要整体调一个偏移量，而是按上游逐个量 `space-y-*` / `gap-*` 的实际值填进 ArkUI 的 `space` 与 `margin`。这一项工作量最大、收益最"看起来对"，放在第 3 步做。验收：上表 dy 全部 ≤ ±2。
+
+### S10 · 热图瓦片的图例与页脚（已核实：存在，但被裁切）
+
+桌面瓦片由 canvas 整幅合成：左侧页脚 `Signal strength (%)`、右侧 `Demo flat.png 18 points 2026/10/25`、右侧竖排色标 0–100% 刻度。这些在鸿蒙侧同样由 `HeatmapRender.ets` 绘制（`drawLegend` / `drawCaption`，`legendWidth = legendBar + fontPx*7`、`captionH = fontPx*2.2` 都已进入 `outW/outH`）。
+
+**已核实**：放大截图（`.cache/ui-parity/zoom-hm-tile.png`）可见右侧 20%/40%/60%/80% 刻度**确实渲染**。但页脚那一行与 0%/100% 端点被裁掉——因为瓦片高度被 S1 压到 369.5vp 后，`aspectRatio` 与容器高度冲突，底部 `captionH` 落到了可视区外。
+
+**结论**：S10 是 S1 的次生现象，修好 S1 的宽度与高度后应自动消失。修完 S1 必须复查：页脚左右两段文字完整、色标 0% 与 100% 两端刻度可见。
+
+---
+
+## 4. 验收门槛
+
+复刻不是"看起来像"，用下面四层门槛判定。每层都要在同视口下取证。
+
+| 层级 | 判据 | 工具 | 通过标准 |
+| --- | --- | --- | --- |
+| L1 结构 | 两侧渲染的**字符串集合**一致（除平台专属文案） | `compare.mjs` + 人工 | 无 "not rendered by the port"，无 port-only 多余文案 |
+| L2 布局 | 关键容器的 `left/top/width/height` | 布局树 vs DOM | 差值 ≤ 2vp/px |
+| L3 样式 | 字号、字重、行高、圆角、边框宽、内边距、前景/背景色 | `getComputedStyle` vs 布局树+截图取色 | 字号字重完全相等；颜色 ΔE ≤ 2；尺寸差 ≤ 1 |
+| L4 视觉 | 同视口截图叠差 | 图像 diff | 结构差异区域面积占比 ≤ 0.5%，且无肉眼可辨的错位 |
+
+L4 允许的例外：字体渲染（S7）、材质（D7 `backdrop-blur`）、动效中间帧（D3）。这三类在报告里显式标注，不算失败。
+
+**关键容器清单**（L2 必须逐项核对，共 12 项）：
+
+1. header `[0,0,W,57]`
+2. brand 图标 `[24,16,24,24]` + 文字 `[56,16.8,·,22.5]`
+3. 四个页签 trigger（`[212.8,0,91.5,56]` … `[559.8,0,78.3,56]`）
+4. 活动页签下划线（文字宽 × 2px，贴底）
+5. 右侧图标 `[1136,10,36,36]` `[1176,10,36,36]` `[1216,8,40,40]`
+6. survey bar 行 `[24,81,·,36]`
+7. 页标题 h1 `[24,141,·,28]` 18px/600
+8. Settings 居中列 `[208,141,1024,·]`，控件列 `x=520`
+9. Heat maps 侧栏 `[24,205,256,596]`，热图 `[304,205,1112,·]`
+10. 开关 `44×24`
+11. 卡片内边距 `p-3`（12）
+12. 页底 padding-bottom 96
+
+---
+
+## 5. 打磨顺序
+
+按"修一个、验一个"推进，不要并行改。每步结束跑一次 §2 三脚本 + L1/L2 核对。
+
+**第 0 步 · 锁定基准（已完成）**
+两侧采集脚本跑通，基准数据落在 `.cache/ui-parity/`。这一步的产出是"以后每次都能重来"。
+
+**第 1 步 · 结构性缺陷（S1、S2、S3，连带 S10）**
+这三项是"一眼能看出来"的错，且互相独立。先修 S2（删一行 `scale`），再修 S1（热图列宽，修完复查 S10 的页脚与端点刻度是否恢复），最后 S3（下划线，需最小复现定位）。修完重采 heat-maps 与 floor-plan 两页。
+
+**第 2 步 · 文本与语义（S4、S8 的 Delete 按钮）**
+日期格式照抄 `measuredAt()`；Delete 改 outline（待你确认）。这一步会改变 L1 判定，收益最直接。S5 已核实为合法差异，只需把例外写进 D 表。
+
+**第 3 步 · 纵向节奏与尺寸细节（S9、S6、S8 其余）**
+按上游逐个量 `space-y-*` / `gap-*` 的实际值，填进 `space` 与 `margin`——不要整体加偏移量。同时修图标按钮 36×36、行高、内边距，逐项对 12 个关键容器。这一步工作量最大，但直接决定"看起来对不对"。
+
+**第 4 步 · 字体收敛（S7）**
+在 14/15/16/18px 四档上比对同字符串宽度，记录差率；只调整能调的（letterSpacing、字重、行高），差率 >3% 的登记为例外。
+
+**第 5 步 · 视觉回归与例外登记**
+同视口截图叠差，产出最终报告，把 S7/D3/D7 例外写进 `port-feasibility.md` 的 D 表。
+
+---
+
+## 6. 已知边界
+
+- **模拟器无 Wi-Fi 射频、无 OpenGL**。凡是涉及真实扫描与 WebGL 渲染的视觉差异（热图色彩、毛玻璃材质）必须在真机上复核，模拟器结论只对布局与文字有效。
+- **热图色彩叠差依赖渲染后端**。ArkUI 的离屏 canvas 与浏览器 canvas 合成路径不同（D6），L4 在这一块按"版式一致"判定，不按像素。
+- **hover / tooltip / 焦点环**（D4）触屏不存在，2in1 形态下用 `onHover` 逐个补，不在本计划的截图比对范围内，另立清单。
+- **主题（暗色）** 目前只验了亮色。暗色要单独采一轮（桌面点 Dark theme，鸿蒙切主题后重采），色值单独比对。
+
+---
+
+## 7. 需要你定的三件事
+
+1. **Delete 按钮**：上游是灰描边 `outline`，鸿蒙是红底 `destructive`。改回 outline，还是保留红色作为移动端增强？
+2. **Settings 里 "Scan all access points" 开关的位置**（上一轮遗留）：现在放在 `measureMode` 之后、speed 专属区块之外。是否认可？
+3. **`SCAN_SETTLE_MS = 3000`**（上一轮遗留）：真机扫描若常返回空，需要调这个等待值。是否要我在计划里加一步"真机扫描耗时实测"？
