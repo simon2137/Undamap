@@ -775,13 +775,17 @@ export struct HeatmapsTab {
         .id('rev-' + this.rev)
 
       Column({ space: 16 }) {
-        Column({ space: 2 }) {
+        Column() {
           Text('Heat maps')
             .fontSize(TEXT_LG)
+            // The web title is `text-lg font-semibold` (28px line box) and the
+            // paragraph `text-sm` (20px), stacked with no gap.
+            .lineHeight(28)
             .fontWeight(FontWeight.Medium)
             .fontColor(palette().foreground)
           Text('Adjust the radius until the spots grow together, then download the maps you need.')
             .fontSize(TEXT_SM)
+            .lineHeight(20)
             .fontColor(palette().mutedForeground)
         }
         .alignItems(HorizontalAlign.Start)
@@ -789,7 +793,8 @@ export struct HeatmapsTab {
 
         Row({ space: 24 }) {
           Scroll() {
-            Column({ space: 20 }) {
+            // The web sidebar is `space-y-6`: 24px between the blocks.
+            Column({ space: 24 }) {
               this.showBlock()
               if (this.anyScans() && this.showScanned) {
                 this.scannedBlock()
@@ -916,7 +921,10 @@ export struct HeatmapsTab {
 
   @Builder
   private showBlock() {
-    Column({ space: 2 }) {
+    // The web stacks the Show list with no gap; the 6px below the heading
+    // comes from the heading's own `mb-1.5`, which SectionTitle already
+    // carries. A Column space here added 2px between every row.
+    Column() {
       SectionTitle({ title: 'Show' })
       CheckboxRow({
         label: 'Signal strength',
@@ -1060,6 +1068,8 @@ export struct HeatmapsTab {
       Row() {
         Text('Colour scales')
           .fontSize(TEXT_SM)
+          // The web heading is an h3 with `text-sm`: a 20px line box.
+          .lineHeight(20)
           .fontWeight(FontWeight.Medium)
           .fontColor(palette().foreground)
         Blank()

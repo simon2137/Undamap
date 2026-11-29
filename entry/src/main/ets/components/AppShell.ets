@@ -298,11 +298,13 @@ export struct AppShell {
               .backgroundColor(withAlpha(palette().warning, 0.1))
               .margin({ right: 8 })
             }
-            // The web app renders all three as h-10 w-10 (40px) ghost buttons
-            // with a 16px glyph, so they share one rhythm.
+            // The web header's three icon controls are not one size: the
+            // theme toggle and the About trigger are Button size="icon"
+            // (h-9 w-9, i.e. 36px), while the GitHub link is h-10 w-10
+            // (40px). All three use a 16px glyph.
             IconButton({
               path: this.dark ? SUN : MOON,
-              buttonSize: 40,
+              buttonSize: 36,
               iconSize: 16,
               color: palette().mutedForeground,
               onTap: () => {
@@ -311,7 +313,7 @@ export struct AppShell {
             })
             IconButton({
               path: CIRCLE_HELP,
-              buttonSize: 40,
+              buttonSize: 36,
               iconSize: 16,
               color: palette().mutedForeground,
               onTap: () => {

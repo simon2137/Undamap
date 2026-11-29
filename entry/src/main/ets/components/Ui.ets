@@ -347,11 +347,17 @@ export struct CheckboxRow {
       AppCheckbox({ checked: this.checked, disabled: this.disabled, onToggle: this.onToggle })
       Text(this.label)
         .fontSize(TEXT_SM)
+        // The web label is `text-sm` (14px) with Tailwind's 20px line box,
+        // inside `py-1`, so the row measures 28px. ArkUI's default line box
+        // for 14px is ~16.5, which made every row 24.5 and drifted the whole
+        // sidebar upward by 3.5px per row.
+        .lineHeight(20)
         .fontColor(this.disabled ? palette().mutedForeground : palette().foreground)
         .layoutWeight(1)
       if (this.note !== '') {
         Text(this.note)
           .fontSize(TEXT_XS)
+          .lineHeight(20)
           .fontColor(palette().mutedForeground)
       }
     }
@@ -476,6 +482,10 @@ export struct SectionTitle {
   build() {
     Text(this.title)
       .fontSize(this.level === 2 ? TEXT_SM : TEXT_XS)
+      // The web headings are `text-sm` / `text-xs`, whose Tailwind line boxes
+      // are 20px and 16px; ArkUI's default boxes are shorter, which shortened
+      // every section heading and pulled the sections above it.
+      .lineHeight(this.level === 2 ? 20 : 16)
       .fontWeight(FontWeight.Medium)
       .fontColor(this.level === 2 ? palette().foreground : palette().mutedForeground)
       .margin({ top: this.level === 2 ? 0 : 12, bottom: 6 })
