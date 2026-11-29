@@ -27,7 +27,7 @@ import { HelpMenu } from './HelpMenu';
 import { ReportProblemDialog } from './ReportProblemDialog';
 import { pickImages } from '../common/Files';
 import { getLogger } from '../common/Log';
-import { formatDateTime } from '../model/Format';
+import { measuredAt } from '../model/Format';
 import {
   CHECK,
   CHEVRON_DOWN,
@@ -619,7 +619,7 @@ export struct AppShell {
             Text('Last measured')
               .fontSize(TEXT_SM)
               .fontColor(palette().mutedForeground)
-            Text(formatDateTime(this.labelLastMeasured))
+            Text(measuredAt(this.labelLastMeasured))
               .fontSize(TEXT_SM)
               .fontColor(palette().foreground)
           }

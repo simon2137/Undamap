@@ -3,6 +3,7 @@
  * access point name matching. Ported from src/lib/utils.ts, point-label.ts,
  * access-points.ts and apName.ts.
  */
+import { i18n } from '@kit.LocalizationKit';
 import { AccessPoint, ApMapping, WifiResults } from './Types';
 
 export function toMbps(value: number): string {
@@ -281,6 +282,44 @@ export function formatDateTime(timestamp: number): string {
     return '—';
   }
   return new Date(timestamp).toLocaleString();
+}
+
+/** The system locale, so the survey bar's date matches the rest of the UI. */
+function systemLocale(): string {
+  const locale: string = i18n.System.getSystemLocale();
+  return locale !== '' ? locale : 'en-US';
+}
+
+/**
+ * The survey bar's "Last measured" stamp, as the web's `measuredAt` builds it:
+ * the time alone when the reading is from today, else the date and the time,
+ * with the year only when it is not this year.
+ * e.g. "18:12", "10月25日, 18:12", "2025年12月31日, 18:12".
+ */
+export function measuredAt(timestamp: number): string {
+  if (!Number.isFinite(timestamp) || timestamp === 0) {
+    return '—';
+  }
+  const d: Date = new Date(timestamp);
+  const now: Date = new Date();
+  const locale: string = systemLocale();
+  const timeOptions: Intl.DateTimeFormatOptions = {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  };
+  const time: string = new Intl.DateTimeFormat(locale, timeOptions).format(d);
+  if (d.toDateString() === now.toDateString()) {
+    return time;
+  }
+  const sameYear: boolean = d.getFullYear() === now.getFullYear();
+  const dateOptions: Intl.DateTimeFormatOptions = {
+    day: 'numeric',
+    month: 'short',
+    year: sameYear ? undefined : 'numeric',
+  };
+  const date: string = new Intl.DateTimeFormat(locale, dateOptions).format(d);
+  return `${date}, ${time}`;
 }
 
 /** An ISO timestamp (UTC), as the CSV writes it. */
