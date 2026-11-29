@@ -212,23 +212,17 @@ export struct SpeedSettings {
       // The cards are drawn inline (not as a child component) so that the
       // checked one follows the setting: a child's @Prop did not refresh here.
       if (this.twoColumns()) {
-        // Equal halves, each card as tall as its own text: the two cards differ
-        // in height and the border hugs the text (see the "Signal only" card in
-        // the reference). layoutWeight keeps the width available while the text
-        // is measured; flexBasis(0) clipped the longer card's last line.
-        Row({ space: 8 }) {
-          Column() {
-            this.signalOnlyCard()
-          }
-          .layoutWeight(1)
-
-          Column() {
-            this.speedCard()
-          }
-          .layoutWeight(1)
+        // `grid gap-2 sm:grid-cols-2` stretches both items to the height of the
+        // taller one, so the two cards share a bottom edge. Flex with
+        // ItemAlign.Stretch does the same, but the cards have to be the flex
+        // items themselves: wrapped in a Column and given height('100%') they
+        // grow to the whole page instead of to the line (a percentage resolves
+        // against the page, and the Column's own height is what Flex stretches).
+        Flex({ direction: FlexDirection.Row, alignItems: ItemAlign.Stretch }) {
+          this.signalOnlyCard()
+          this.speedCard()
         }
         .width('100%')
-        .alignItems(VerticalAlign.Top)
       } else {
         Column({ space: 8 }) {
           this.signalOnlyCard()
@@ -286,7 +280,11 @@ export struct SpeedSettings {
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
     }
-    .width('100%')
+    // Two columns: the card is a flex item with layoutWeight(1), so it takes
+    // half the line and ItemAlign.Stretch gives it the line's height - the two
+    // cards then share a bottom edge. One column: full width, own height.
+    .width(this.twoColumns() ? undefined : '100%')
+    .layoutWeight(this.twoColumns() ? 1 : 0)
     .padding(12)
     .alignItems(VerticalAlign.Top)
     // bg-brand-soft/60 is a 60% wash over the surface, not a solid fill
@@ -331,7 +329,10 @@ export struct SpeedSettings {
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
     }
-    .width('100%')
+    .width(this.twoColumns() ? undefined : '100%')
+    .layoutWeight(this.twoColumns() ? 1 : 0)
+    // `gap-2` between the two columns
+    .margin({ left: this.twoColumns() ? 8 : 0 })
     .padding(12)
     .alignItems(VerticalAlign.Top)
     .backgroundColor(this.speedMode ? withAlpha(palette().brandSoft, 0.6) : palette().surface)

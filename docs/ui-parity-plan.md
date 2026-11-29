@@ -732,9 +732,18 @@ if (signature === this.renderedDocStamp && this.rendered.length > 0) {
 
 原实现用 `ModeOption` 子组件承载选中态，父组件的 `@State` 变化传不进 `@Prop`，导致点击后高亮不跟随。改为在 `SpeedSettings` 内联 `signalOnlyCard()` / `speedCard()` 两个 `@Builder`，直接读 `this.speedMode`，并在 `aboutToAppear` 里从 `AppStore` 同步一次初值。
 
-布局按上游 `grid gap-2 sm:grid-cols-2`：`windowWidth >= 640` 时 `Row` + 两个 `layoutWeight(1)`，否则 `Column`。卡片用 `VerticalAlign.Top` 对齐，各自高度由自身文字决定——即"信号与速率"卡比"仅信号"卡高，边框贴着文字走，与参考图一致（此前用 `Flex(ItemAlign.Stretch)` 会把长文案最后一行裁掉）。
+布局按上游 `grid gap-2 sm:grid-cols-2`：`windowWidth >= 640` 时两栏，否则 `Column` 单栏。上游是 CSS Grid，`grid` 的默认对齐是 `stretch`——同一行的两个格子被拉齐到行高，**两张卡等高、共用一条底边**，短文案那张下方留白。所以两栏时用 `Flex({ direction: Row, alignItems: ItemAlign.Stretch })`，并且**两张卡必须直接作为 Flex 的子项**，不能再各包一层 `Column`：
 
-**验收（2in1 与平板，中文）**：默认"仅信号"选中——浅紫底 + 品牌色描边 + 实心单选圈；另一张白底灰边空心圈。点另一张后底色、边框、实心圈三处**同时**切过去。两卡并排、边框随各自文字收紧（右卡因文案长而更高），与参考图一致。
+```ets
+Flex({ direction: FlexDirection.Row, alignItems: ItemAlign.Stretch }) {
+  this.signalOnlyCard()   // .width(twoColumns() ? undefined : '100%')
+  this.speedCard()        // .layoutWeight(twoColumns() ? 1 : 0)
+}                         // .margin({ left: twoColumns() ? 8 : 0 }) 即 gap-2
+```
+
+踩过的坑：先试过"两个 `Column` 各 `layoutWeight(1)` 包住卡片，`Column` 上加 `.height('100%')`"，结果卡片被拉到**整页**高度（底边落到 y=1099）。原因是 `100%` 的百分比是相对页面解析的，而 Flex 拉伸的是那个 `Column` 本身，卡片只是跟着 `Column` 撑满。结论：**要被拉伸的元素必须自己就是 flex item**，宽度用条件 `layoutWeight`（两栏 1、单栏 0），间距用右卡的 `margin-left` 补。
+
+**验收（2in1 与平板，中文）**：默认"仅信号"选中——浅紫底 + 品牌色描边 + 实心单选圈；另一张白底灰边空心圈。点另一张后底色、边框、实心圈三处**同时**切过去。像素量取边框：2in1 上左卡 top=680 / bottom=1039，右卡 top=680 / bottom=1039，**两卡等高**；点右卡切换选中后仍等高，底色、描边、单选圈同步跟随。平板（2880×1920）上同样等高。
 
 **踩到的第二个坑**：把圈做成 `radio(checked: boolean)` 这个带参 `@Builder` 后，底色和边框已经跟着切，**圈却不跟**——左卡已经变白底灰边，圈仍是实心紫。原因同样是 ArkUI 的刷新规则：`@Builder` 的**按值参数在调用处求值一次，重渲染时不会重算**，所以 `radio(!this.speedMode)` 里的 `!` 永远停在首次渲染的结果。最终把圈内联进两张卡片，属性表达式直接读 `this.speedMode`，三处才同步。这条与 §11.2 开头"`@Prop` 传不进"是同一个根因的两种表现：**凡是需要在重渲染后变化的东西，读取必须发生在被追踪的表达式里**。
 
