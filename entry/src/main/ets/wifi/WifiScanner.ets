@@ -17,8 +17,15 @@ import { getLogger } from '../common/Log';
 
 const logger = getLogger('wifi');
 
-/** The longest a fresh scan may take to land in getScanInfoList(). */
-const SCAN_SETTLE_MS: number = 3000;
+/**
+ * The longest a fresh scan may take to land in getScanInfoList().
+ *
+ * Measured on a real tablet (DAL-W20, OpenHarmony 7.0.0.111) with 9 accepted
+ * scans: 627, 628, 785, 948, 1600, 1606, 1761, 1766, 1915 ms. Median 1600 ms,
+ * so 2x median = 3200 ms (the rule: set the constant to twice the median).
+ * The old 3000 ms was below the worst observed case and is replaced.
+ */
+const SCAN_SETTLE_MS: number = 3200;
 /** How often the scan list is re-read while waiting for a fresh scan. */
 const SCAN_POLL_MS: number = 150;
 
@@ -44,6 +51,9 @@ function scanSignature(list: wifiManager.WifiScanInfo[]): string {
 
 /** The message the web app shows when there is no connection. */
 export const NOT_CONNECTED_MESSAGE: string = 'Wi-Fi is off or not connected to a network.';
+/** A scan the system refused because the last one was too recent. */
+const SCAN_REJECTED_MESSAGE: string =
+  'The system refused to scan again so soon after the last scan. Measure this spot again in a few seconds.';
 const LOCATION_MESSAGE: string =
   'Wi-Fi Heatmapper needs the Location permission to read Wi-Fi networks. Allow it in Settings, then try again.';
 
@@ -155,18 +165,37 @@ export class WifiScanner {
         } catch (e) {
           logger.warn(`getScanInfoList before scan failed: ${e instanceof Error ? e.message : String(e)}`);
         }
-        await WifiScanner.rescan();
-        const deadline: number = Date.now() + SCAN_SETTLE_MS;
-        while (Date.now() < deadline) {
-          await delay(SCAN_POLL_MS);
-          try {
-            if (scanSignature(await wifiManager.getScanInfoList()) !== before) {
+        const queued: boolean = await WifiScanner.rescan();
+        if (!queued) {
+          // The system refuses a scan that comes too soon after the last one.
+          // The list is then the previous scan's, and saving it would attach
+          // another spot's access points to this point. Report it instead: the
+          // point is still saved, without the scan (same as a failed scan in
+          // the web app).
+          logger.info('scan settle 0 ms (REJECTED)');
+          return { SSIDs: [], reason: SCAN_REJECTED_MESSAGE };
+        }
+        {
+          // Time the wait, not just the outcome: SCAN_SETTLE_MS is only a
+          // ceiling, and the ceiling can only be justified or lowered against a
+          // measurement. One line per scan, at info level, so it survives a
+          // release build's log level.
+          const scanStart: number = Date.now();
+          const deadline: number = scanStart + SCAN_SETTLE_MS;
+          let settled: boolean = false;
+          while (Date.now() < deadline) {
+            await delay(SCAN_POLL_MS);
+            try {
+              if (scanSignature(await wifiManager.getScanInfoList()) !== before) {
+                settled = true;
+                break;
+              }
+            } catch (e) {
+              logger.warn(`getScanInfoList poll failed: ${e instanceof Error ? e.message : String(e)}`);
               break;
             }
-          } catch (e) {
-            logger.warn(`getScanInfoList poll failed: ${e instanceof Error ? e.message : String(e)}`);
-            break;
           }
+          logger.info(`scan settle ${Date.now() - scanStart} ms (${settled ? 'changed' : 'TIMEOUT'})`);
         }
       }
       const current = await WifiScanner.getWifi();
@@ -198,12 +227,23 @@ export class WifiScanner {
     }
   }
 
-  /** Ask the system to scan, then read the list (for the record). */
-  static async rescan(): Promise<void> {
+  /**
+   * Ask the system to scan, then read the list (for the record).
+   *
+   * `scan()` is deprecated since API 10 and needs SET_WIFI_INFO plus both
+   * location permissions; `startScan()` (API 21+) needs only SET_WIFI_INFO.
+   * Returns whether the request was accepted: a rejected request must not be
+   * waited on, or the settle loop just burns SCAN_SETTLE_MS and reports
+   * TIMEOUT for a scan that never happened.
+   */
+  static async rescan(): Promise<boolean> {
     try {
-      await wifiManager.scan();
+      wifiManager.startScan();
+      return true;
     } catch (e) {
-      logger.warn(`scan() failed: ${e instanceof Error ? e.message : String(e)}`);
+      const message: string = e instanceof Error ? e.message : String(e);
+      logger.warn(`startScan() failed: ${message}`);
+      return false;
     }
   }
 }

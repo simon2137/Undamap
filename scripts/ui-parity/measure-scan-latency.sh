@@ -3,24 +3,25 @@
 #
 # Why this exists
 # ---------------
-# The port has to call wifiManager.scan() and then wait for the results to
+# The port has to ask the system for a scan and then wait for the results to
 # appear in getScanInfoList(). The web app never waits: its desktop backend
 # returns a finished scan synchronously. There is no documented latency for
 # the HarmonyOS path, and an emulator has no Wi-Fi radio, so the value can
 # only be measured on hardware.
 #
-# WifiScanner.scanWifi(true) now polls the list every 150ms and stops as soon
-# as the radios or their RSSI change, with SCAN_SETTLE_MS (3000ms) as the
-# ceiling. This script reports the real latency so that ceiling can be
-# justified or lowered.
+# WifiScanner.scanWifi(true) polls the list every 150ms and stops as soon as
+# the radios or their RSSI change, with SCAN_SETTLE_MS as the ceiling. This
+# script reports the real latency so that ceiling can be justified or lowered.
 #
 # Usage
 # -----
 #   1. Connect a real device (USB, with hdc authorisation accepted).
 #   2. Make sure the device is joined to a Wi-Fi network and that the app has
 #      been granted the Location permission (Wi-Fi scan results need it).
-#   3. Install and launch the app once, then leave it on the Floor plan tab.
+#   3. Install and launch the app once, turn on Settings -> "Scan all access
+#      points", then leave the app on the Floor plan tab.
 #   4. Run:  bash scripts/ui-parity/measure-scan-latency.sh [serial]
+#   5. Tap the floor plan repeatedly, leaving several seconds between taps.
 #
 # The serial defaults to the only attached device. With more than one
 # attached, pass it explicitly.
@@ -57,28 +58,37 @@ if printf '%s' "$SERIAL" | grep -qE '^127\.0\.0\.1:'; then
   echo
 fi
 
-# Sample the scan list twice a second for a few seconds and print how many
-# radios it holds. A change between samples means a scan landed.
-echo "Sampling getScanInfoList() through the app's log..."
-echo "Start a measurement in the app now (tap the floor plan once)."
+echo "Watching the app's log for one scan line per measurement."
+echo "Tap the floor plan several times now, with a few seconds between taps."
 echo
 
-# The app logs the scan outcome under the 'wifi' tag. Watch for the settle
-# line the poll loop emits and report the elapsed time it took.
-timeout 60 "$HDC" -t "$SERIAL" hilog -T wifi 2>/dev/null | \
-  grep -E 'scanWifi|getScanInfoList|settle' || true
+# The app logs under the tag WHM/wifi (common/Log.ets prefixes every tag with
+# "WHM/"). hilog matches the tag as printed, so the full name is needed - a
+# bare "wifi" matches nothing. With no -x, hilog keeps printing as logs arrive,
+# which is what a live measurement needs; timeout bounds it.
+#
+# One line per scan, three shapes:
+#   scan settle 1600 ms (changed)    a scan landed after 1600ms
+#   scan settle 3200 ms (TIMEOUT)    no change within the ceiling
+#   scan settle 0 ms (REJECTED)      the system refused the request outright
+timeout 90 "$HDC" -t "$SERIAL" shell "hilog -T WHM/wifi" 2>/dev/null | \
+  grep -E 'scan settle|startScan' || true
 
 cat <<'EOF'
 
 How to read the result
 ----------------------
-- If a scan settles well under 3000ms, lower SCAN_SETTLE_MS in
-  entry/src/main/ets/wifi/WifiScanner.ets to about twice the observed
-  latency (headroom for a busy radio), and note the measurement in
+- "changed" lines are the usable samples: take their median, and set
+  SCAN_SETTLE_MS in entry/src/main/ets/wifi/WifiScanner.ets to about twice
+  that median (headroom for a busy radio). Record the numbers in
   docs/ui-parity-plan.md.
-- If scans routinely hit the 3000ms ceiling, raise it and record why.
+- "TIMEOUT" lines mean no change within the ceiling: raise SCAN_SETTLE_MS and
+  record why. A TIMEOUT on every single attempt is usually not a timeout at
+  all - check for a "Permission denied" line just above it.
+- "REJECTED" lines are the system's scan throttle (BusinessError 1): the
+  request never happened, so there is nothing to time. Space the taps further
+  apart. The app reports these instead of saving the previous scan's results.
 - If scans return an empty list every time, the cause is usually a missing
-  Location permission rather than the timeout: the app shows
-  LOCATION_MESSAGE in that case, and the value of SCAN_SETTLE_MS will not
-  help.
+  permission rather than the timeout: the app shows LOCATION_MESSAGE in that
+  case, and the value of SCAN_SETTLE_MS will not help.
 EOF

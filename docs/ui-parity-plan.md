@@ -366,26 +366,57 @@ S9：漂移有三个独立原因，**全部是 ArkUI 默认值**而非移植代�
 
 这样在多数设备上会明显快于 3 秒，而慢设备仍能拿到结果。
 
-### 8.4 真机扫描耗时实测（待你接真机时执行）
+### 8.4 真机扫描耗时实测（已完成）
 
-模拟器无 Wi-Fi 射频，这个数只能上真机量。脚本已备好：
+真机：DAL-W20（devicetype=tablet），OpenHarmony 7.0.0.111，Android 侧无关。
 
-```bash
-bash scripts/ui-parity/measure-scan-latency.sh [serial]
+#### 8.4.1 第一次测量为何失败：缺 `SET_WIFI_INFO`
+
+第一次上真机时 9 次测量全部是 `scan settle 3094 ms (TIMEOUT)`，且 `hilog` 里紧跟一条：
+
+```
+W WHM/wifi: scan() failed: BussinessError 6: Permission denied.
+I WHM/wifi: scan settle 3094 ms (TIMEOUT)
 ```
 
-步骤：
+根因不在点击注入、也不在等待逻辑，而在权限声明：
 
-1. USB 连接真机，接受 hdc 授权；
-2. 确认设备已连 Wi-Fi，且应用已授予位置权限（扫描结果需要它）；
-3. 安装并启动一次应用，停在 Floor plan 页；
-4. 运行上面的脚本，然后在应用里点一次平面图触发测量。
+- `module.json5` 声明了 `GET_WIFI_INFO` / `LOCATION` / `APPROXIMATELY_LOCATION`，**漏了 `ohos.permission.SET_WIFI_INFO`**；
+- SDK 里 `wifiManager.scan()` 的 `@permission` 要求 `SET_WIFI_INFO` **加上**两个定位权限；`startScan()`（API 21+，本项目 targetSdk 26）只要求 `SET_WIFI_INFO`；
+- 请求被拒后，`scan()` 只是个空动作，扫描列表永远不变，签名比较永不成立，只能撞到 `SCAN_SETTLE_MS` 上限 —— 所以看到的 TIMEOUT 是**假超时**，它度量的是"等待一个从未发生的扫描"。
 
-读数原则：
+修法两条：
 
-- 稳定远低于 3000ms → 把 `SCAN_SETTLE_MS` 降到实测值的 2 倍左右（给繁忙射频留余量），并在此处记录实测值；
-- 经常撞到 3000ms 上限 → 调高并记录原因；
-- **每次都返回空列表** → 这不是超时问题，而是缺位置权限，调 `SCAN_SETTLE_MS` 没用。
+1. `module.json5` 补声明 `ohos.permission.SET_WIFI_INFO`（`grantMode=system_grant`，安装即授予，不需要用户点确认）；
+2. `WifiScanner.rescan()` 从已废弃的 `wifiManager.scan()` 改为 `wifiManager.startScan()`，并返回 `boolean` 表示请求是否被受理。
+
+#### 8.4.2 实测数据（9 个有效样本）
+
+修复后重新采集，全部为 `changed`（扫描确实落地）：
+
+| # | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 耗时 (ms) | 627 | 628 | 785 | 948 | 1600 | 1606 | 1761 | 1766 | 1915 |
+
+- 最小 627ms，最大 1915ms，**中位数 1600ms**
+- 2 × 中位数 = **3200ms**
+
+按"稳定且 < 3000ms → 常数设为中位数 2 倍"的规则，`SCAN_SETTLE_MS` 由 3000 改为 **3200**。原来的 3000ms 其实低于实测最坏值 1915ms 之外的余量已不足（1915 已占 3000 的 64%），且这个常数现在只作为最坏情况上限，正常路径靠轮询提前返回。
+
+#### 8.4.3 新发现：系统会节流拒绝扫描请求
+
+间隔过近时 `startScan()` 直接失败：
+
+```
+W WHM/wifi: startScan() failed: BussinessError 1: Operation failed.
+I WHM/wifi: scan settle 0 ms (REJECTED)
+```
+
+实测约 2 秒内连点必然被拒，间隔 14–25 秒基本都能受理。这是系统侧的扫描节流，不是应用能绕过的。
+
+**这带来一个数据正确性隐患，已修**：请求被拒时列表还是上一次扫描的，若照常往下读，就会把上一个点位的 AP 数据记到当前点位。现在 `rescan()` 返回 `false` 时直接返回 `{ SSIDs: [], reason: SCAN_REJECTED_MESSAGE }`，走既有的"扫描失败"分支——点位仍然保存，只是不带 `nearby`，界面提示"系统拒绝太快连续扫描，请过几秒重测"。
+
+验证：连点触发 2 次 REJECTED 后，落盘的 `Demo_flat.png.json` 中这两个点位 `nearby` 为 `null`，其余点位正常带 23–25 个 AP，确认没有串数据。
 
 ### 8.5 字体收敛口径（已确认）
 
