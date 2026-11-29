@@ -115,6 +115,7 @@ Tauri 2 桌面壳（desktop/src-tauri）                 ← 窗口只加载 lau
 | **D8** | 滚动/吸顶机制 | Web `sticky top-0` + `overflow-x-auto` | 机制不同、效果等价 | 无需缩小 | 头部吸顶、tab 条横向滚动可用 |
 | **D9** | 设备形态 | 上游响应式（`sm:` 断点） | 本工程仅 `tablet` / `2in1` | 需另做 phone 布局 | 1:1 仅在声明的形态内成立 |
 | **D10** | 点阵底板 | 上游用 CSS `radial-gradient(circle, token 1px, transparent 1px)` + `background-size: 16px 16px` 平铺；ArkUI 无等价的 `radial-gradient` 背景 | 平面图底板少一层 1px 点阵纹理；亮色下 `#CBCFD7` 落在 `#FCFCFD` 上对比极低，肉眼几乎看不出，**暗色下 `#373B43` 落在 `#181A20` 上非常明显** | 已用 `Canvas` + `fillRect` 逐点绘制复原（16vp 网格、1vp 点、从 (8,8) 起） | 点阵存在且网格步长 16、点径 1；`plateDot` 令牌随主题切换 |
+| **D11** | 栅格断点的可视宽度上限 | Tailwind 断点按**视口** px 判定（md 768 / 2xl 1536）；本工程按 `windowWidth` vp 判定，而 vp = px ÷ density | 验收机 DAL-W20 的 density = 2.15，全屏仅 3036 ÷ 2.15 = **1412vp**，达不到 2xl 的 1536 → **该机永远看不到 3 列**；PC 桌面浮窗 2034px = **946vp**，与全屏同为 2 列 | 不可消除：这是设备物理宽度与系统缩放共同决定的。要覆盖 3 列需 density ≈ 1.98 以下的更大屏，或临时调低系统显示缩放 | 已实测浮窗 946vp 与全屏 1412vp 均判为 2 列，与桌面端同宽视口一致；3 列分支在该机不可达，登记为环境限制而非实现缺陷 |
 
 #### D1 的量化结果（1440 视口实测，同一批字符串）
 
