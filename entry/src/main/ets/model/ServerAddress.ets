@@ -3,6 +3,7 @@
  * rules around the speed test server. Ported from src/lib/measurement-mode.ts.
  */
 import { DEFAULT_IPERF_PORT } from './Defaults';
+import { fill, t } from '../common/I18n';
 import { SurveyPoint } from './Types';
 
 export interface ServerAddress {
@@ -148,15 +149,17 @@ export function formatServerAddress(address: ServerAddress): string {
 export function badAddressReason(address: string): string {
   const trimmed: string = address !== undefined && address !== null ? address.trim() : '';
   if (trimmed !== '') {
-    return `"${trimmed}" is not a valid speed test server address. Use a host name or IP address, optionally followed by :port.`;
+    return fill(t('"{address}" is not a valid speed test server address. Use a host name or IP address, optionally followed by :port.'),
+      { 'address': trimmed });
   }
-  return 'No speed test server is set.';
+  return t('No speed test server is set.');
 }
 
 export function unreachableReason(address: string): string {
   const parsed: ServerAddress | null = parseServerAddress(address);
   const where: string = parsed !== null ? formatServerAddress(parsed) : address.trim();
-  return `Can't reach the speed test server at ${where}. Check that iperf3 -s is running there and that no firewall blocks the port.`;
+  return fill(t("Can't reach the speed test server at {address}. Check that iperf3 -s is running there and that no firewall blocks the port."),
+    { 'address': where });
 }
 
 /** Did this point get a speed reading? A test that ran counts, even at 0. */

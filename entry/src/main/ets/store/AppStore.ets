@@ -18,6 +18,7 @@ import {
   SurveyDocument,
   SurveyPointPatch,
 } from '../model/Types';
+import { fill, t } from '../common/I18n';
 import { SurveyStore, ReadResult, MutateResult, APP_VERSION } from './SurveyStore';
 import {
   addPoint,
@@ -372,11 +373,11 @@ export class AppStore {
       return '';
     }
     if (from === AppStore.surveyName) {
-      return 'Pick another survey to copy from';
+      return t('Pick another survey to copy from');
     }
     const source: ReadResult = SurveyStore.read(from);
     if (source.doc === null) {
-      return `There is no survey for "${from}"`;
+      return fill(t('There is no survey for "{name}"'), { 'name': from });
     }
     AppStore.persist((doc: SurveyDocument): SurveyDocument => copySettings(doc, source.doc as SurveyDocument, parts));
     return '';

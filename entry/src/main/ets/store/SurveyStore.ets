@@ -34,6 +34,7 @@ import {
 import { defaultSurvey } from '../model/Defaults';
 import { cloneCommands, copySettings } from '../model/SurveyOps';
 import { getLogger } from '../common/Log';
+import { fill, t } from '../common/I18n';
 
 const logger = getLogger('survey-store');
 
@@ -162,7 +163,7 @@ export class SurveyStore {
     try {
       text = fs.readTextSync(path);
     } catch (e) {
-      return { doc: null, error: `${surveyFileName(floorPlan)} could not be read` };
+      return { doc: null, error: fill(t('{name} could not be read'), { 'name': surveyFileName(floorPlan) }) };
     }
     return parseSurveyFile(text, floorPlan);
   }
@@ -326,7 +327,7 @@ export class SurveyStore {
     const clean: string = name.replace(/[\/\\]/g, '_');
     const target: string = SurveyStore.mediaPath(clean);
     if (fs.accessSync(target)) {
-      return `"${clean}" already exists. Choose a different file name.`;
+      return fill(t('"{name}" already exists. Choose a different file name.'), { 'name': clean });
     }
     SurveyStore.writeBytes(target, bytes);
     return '';

@@ -42,6 +42,7 @@ import {
 } from './Defaults';
 import { IPERF_TEST_KEYS, iperfArgsProblem, migrateIperfTemplate } from './IperfCommands';
 import { normalizeMacAddress } from './Format';
+import { fill, t } from '../common/I18n';
 
 export class SurveyFileError extends Error {
   constructor(message: string) {
@@ -688,10 +689,14 @@ export function parseSurveyFile(text: string, floorPlan: string): ParsedSurvey {
     raw = JSON.parse(text) as JsonValue;
   } catch (e) {
     const message: string = e instanceof Error ? e.message : String(e);
-    return { doc: null, error: `${surveyFileName(floorPlan)} is not valid JSON (${message})` };
+    return {
+      doc: null,
+      error: fill(t('{name} is not valid JSON ({error})'),
+        { 'name': surveyFileName(floorPlan), 'error': message }),
+    };
   }
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    return { doc: null, error: `${surveyFileName(floorPlan)} does not contain a survey` };
+    return { doc: null, error: fill(t('{name} does not contain a survey'), { 'name': surveyFileName(floorPlan) }) };
   }
   const rec: JsonObject = raw as JsonObject;
 

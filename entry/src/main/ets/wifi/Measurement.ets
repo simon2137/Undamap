@@ -20,7 +20,7 @@ import {
 } from '../model/Types';
 import { SurveyStore, MutateResult } from '../store/SurveyStore';
 import { AppStore } from '../store/AppStore';
-import { WifiScanner, NOT_CONNECTED_MESSAGE } from './WifiScanner';
+import { WifiScanner } from './WifiScanner';
 import { canConnect, iperf3Version, runIperfTest, stopIperfTest } from './Iperf';
 import { averageNoise, averageRssi, toMbps } from '../model/Format';
 import { getDefaultIperfResults } from '../model/Defaults';
@@ -32,14 +32,24 @@ import { MEASUREMENT_TIMEOUT_MS } from '../model/Defaults';
 import { measuresSpeed } from '../model/Schema';
 import { toNearbyNetworks } from '../model/NearbyNetworks';
 import { getLogger } from '../common/Log';
+import { fill, t } from '../common/I18n';
 
 const logger = getLogger('measurement');
 
-const PENDING: string = '-/- Mbps';
-const OFF: string = 'Off';
-const SKIPPED: string = 'Skipped';
-const IPERF3_MISSING: string =
-  'iperf3 is not installed on this computer, so the speed test was skipped. Install iperf3, or switch to signal only in Settings.';
+// Functions, not constants: a constant would freeze the language that was
+// in force when the module loaded.
+function pendingText(): string {
+  return t('-/- Mbps');
+}
+function offText(): string {
+  return t('Off');
+}
+function skippedText(): string {
+  return t('Skipped');
+}
+function iperf3Missing(): string {
+  return t('iperf3 is not installed on this computer, so the speed test was skipped. Install iperf3, or switch to signal only in Settings.');
+}
 
 interface Display {
   header: string;
@@ -105,7 +115,7 @@ export class Measurement {
     AppStore.job = job;
     AppStore.jobDismissed = false;
     AppStore.bump();
-    Measurement.publish({ type: 'update', header: 'Starting', status: '' });
+    Measurement.publish({ type: 'update', header: t('Starting'), status: '' });
     Measurement.timer = setTimeout((): void => {
       Measurement.timedOut = true;
       Measurement.cancelled = true;
@@ -121,7 +131,7 @@ export class Measurement {
     }
     Measurement.cancelled = true;
     stopIperfTest();
-    Measurement.finish('cancelled', { error: 'Measurement cancelled' });
+    Measurement.finish('cancelled', { error: t('Measurement cancelled') });
   }
 
   private static publish(event: MeasurementEvent): void {
@@ -146,12 +156,14 @@ export class Measurement {
     if (AppStore.job.state !== 'running' && AppStore.job.state !== 'saving') {
       return;
     }
+    // Translated here: the panel shows the header as it is, and t() has to be
+    // called where the string is produced so it follows the chosen language.
     const header: string = state === 'done'
-      ? (details.warning !== undefined ? 'Saved without speed' : 'Measurement complete')
-      : (state === 'cancelled' ? 'Cancelled' : 'Error');
+      ? (details.warning !== undefined ? t('Saved without speed') : t('Measurement complete'))
+      : (state === 'cancelled' ? t('Cancelled') : t('Error'));
     const status: string = state === 'done'
       ? (AppStore.job.progress !== null ? AppStore.job.progress.status : '')
-      : (details.error !== undefined ? details.error : 'The measurement failed.');
+      : (details.error !== undefined ? details.error : t('The measurement failed.'));
     const event: MeasurementEvent = {
       type: 'done',
       header: header,
@@ -187,7 +199,7 @@ export class Measurement {
   private static async run(surveyName: string, x: number, y: number): Promise<void> {
     const doc: SurveyDocument | null = AppStore.doc;
     if (doc === null) {
-      Measurement.finish('error', { error: 'There is no survey to measure.' });
+      Measurement.finish('error', { error: t('There is no survey to measure.') });
       return;
     }
     const settings: PartialHeatmapSettingsLocal = {
@@ -204,20 +216,20 @@ export class Measurement {
     } catch (e) {
       const message: string = e instanceof Error ? e.message : String(e);
       if (Measurement.timedOut) {
-        Measurement.finish('error', { error: 'The measurement did not finish in time.' });
+        Measurement.finish('error', { error: t('The measurement did not finish in time.') });
       } else if (Measurement.cancelled) {
-        Measurement.finish('cancelled', { error: 'Measurement cancelled' });
+        Measurement.finish('cancelled', { error: t('Measurement cancelled') });
       } else {
         Measurement.finish('error', { error: message });
       }
       return;
     }
     if (Measurement.timedOut) {
-      Measurement.finish('error', { error: 'The measurement did not finish in time.' });
+      Measurement.finish('error', { error: t('The measurement did not finish in time.') });
       return;
     }
     if (Measurement.cancelled) {
-      Measurement.finish('cancelled', { error: 'Measurement cancelled' });
+      Measurement.finish('cancelled', { error: t('Measurement cancelled') });
       return;
     }
     if (result.status !== '') {
@@ -225,7 +237,7 @@ export class Measurement {
       return;
     }
     if (result.wifiData === null || result.iperfData === null) {
-      Measurement.finish('error', { error: 'The measurement returned no data.' });
+      Measurement.finish('error', { error: t('The measurement returned no data.') });
       return;
     }
     if (AppStore.job !== null) {
@@ -246,7 +258,9 @@ export class Measurement {
       });
     });
     if (mutated.doc === null) {
-      Measurement.finish('error', { error: `The measurement could not be saved: ${mutated.error}` });
+      Measurement.finish('error', {
+        error: fill(t('The measurement could not be saved: {error}'), { 'error': mutated.error }),
+      });
       return;
     }
     const points: SurveyPoint[] = mutated.doc.surveyPoints;
@@ -266,7 +280,7 @@ export class Measurement {
     // 1. can the Wi-Fi be read?
     const pre = await WifiScanner.preflightSettings();
     if (Measurement.cancelled) {
-      throw new Error('Measurement cancelled');
+      throw new Error(t('Measurement cancelled'));
     }
     if (pre.reason !== '') {
       return { iperfData: null, wifiData: null, status: pre.reason };
@@ -275,16 +289,16 @@ export class Measurement {
     // 2. speed test or not
     const plan: MeasurePlan = await Measurement.planSpeedTest(settings);
     if (Measurement.cancelled) {
-      throw new Error('Measurement cancelled');
+      throw new Error(t('Measurement cancelled'));
     }
     let runSpeed: boolean = plan.run;
     const mode: string = plan.signalOnly ? 'signal' : 'speed';
     const udpTests: boolean = settings.udpTests !== false;
     const display: Display = {
-      header: 'Measurement beginning',
+      header: t('Measurement beginning'),
       strength: '-',
-      tcp: mode === 'signal' ? OFF : (plan.warning !== '' ? SKIPPED : PENDING),
-      udp: (mode === 'signal' || !udpTests) ? OFF : (plan.warning !== '' ? SKIPPED : PENDING),
+      tcp: mode === 'signal' ? offText() : (plan.warning !== '' ? skippedText() : pendingText()),
+      udp: (mode === 'signal' || !udpTests) ? offText() : (plan.warning !== '' ? skippedText() : pendingText()),
       mode: mode,
       nearby: '',
       nearbyNote: '',
@@ -300,16 +314,16 @@ export class Measurement {
     const rssis: number[] = [];
     const noises: (number | null | undefined)[] = [];
 
-    let measuringHeader: string = 'Measuring Wi-Fi';
+    let measuringHeader: string = t('Measuring Wi-Fi');
     display.header = measuringHeader;
 
     const readWifi = async (): Promise<WifiResults> => {
       const response = await WifiScanner.getWifi();
       if (Measurement.cancelled) {
-        throw new Error('Measurement cancelled');
+        throw new Error(t('Measurement cancelled'));
       }
       if (response.reason !== '' || response.SSIDs.length === 0) {
-        throw new Error(response.reason !== '' ? response.reason : 'No Wi-Fi information returned.');
+        throw new Error(response.reason !== '' ? response.reason : t('No Wi-Fi information returned.'));
       }
       const reading: WifiResults = response.SSIDs[0];
       strengths.push(reading.signalStrength);
@@ -324,12 +338,14 @@ export class Measurement {
       if (!runSpeed) {
         return null;
       }
-      display.header = `Testing ${down ? 'download' : 'upload'} speed${udp ? ' (UDP)' : ''}`;
+      display.header = udp
+        ? t(down ? 'Testing download speed (UDP)' : 'Testing upload speed (UDP)')
+        : t(down ? 'Testing download speed' : 'Testing upload speed');
       Measurement.send(display);
       try {
         const address: ServerAddress | null = parseServerAddress(server);
         if (address === null) {
-          throw new Error(`Invalid speed test server "${server}"`);
+          throw new Error(fill(t('Invalid speed test server "{address}"'), { 'address': server }));
         }
         const test: string = `${udp ? 'udp' : 'tcp'}${down ? 'Download' : 'Upload'}`;
         const port: number = address.port === null ? 5201 : address.port;
@@ -343,12 +359,13 @@ export class Measurement {
         );
       } catch (e) {
         if (Measurement.cancelled) {
-          throw new Error('Measurement cancelled');
+          throw new Error(t('Measurement cancelled'));
         }
         const message: string = e instanceof Error ? e.message : String(e);
         logger.warn(`Speed test failed: ${message}`);
         runSpeed = false;
-        display.warning = `The speed test failed (${Measurement.firstLine(message)}). The signal reading was saved without speed.`;
+        display.warning = fill(t('The speed test failed ({error}). The signal reading was saved without speed.'),
+          { 'error': Measurement.firstLine(message) });
         return null;
       } finally {
         display.header = measuringHeader;
@@ -358,7 +375,7 @@ export class Measurement {
     const runPair = async (udp: boolean): Promise<string> => {
       if (!runSpeed) {
         await Measurement.delay(300);
-        return plan.signalOnly ? OFF : SKIPPED;
+        return plan.signalOnly ? offText() : skippedText();
       }
       const down: IperfTestProperty | null = await speedTest(true, udp);
       const up: IperfTestProperty | null = await speedTest(false, udp);
@@ -377,7 +394,7 @@ export class Measurement {
         }
       }
       if (down === null || up === null) {
-        return SKIPPED;
+        return skippedText();
       }
       return `${toMbps(down.bitsPerSecond)} / ${toMbps(up.bitsPerSecond)} Mbps`;
     };
@@ -387,12 +404,12 @@ export class Measurement {
     // point is still saved, without the scan (lib/iperfRunner.ts upstream).
     let nearby: NearbyNetwork[] | undefined = undefined;
     if (settings.scanNearby === true) {
-      display.header = 'Scanning access points';
+      display.header = t('Scanning access points');
       display.nearby = 'Scanning';
       Measurement.send(display);
       const scan = await Measurement.scanNearby();
       if (Measurement.cancelled) {
-        throw new Error('Measurement cancelled');
+        throw new Error(t('Measurement cancelled'));
       }
       if (scan.nearby === null) {
         logger.warn(`Scan of access points failed: ${scan.reason}`);
@@ -409,7 +426,7 @@ export class Measurement {
     const before: WifiResults = await readWifi();
     const ssidName: string = before.ssid !== undefined ? before.ssid : '';
     if (ssidName !== '' && ssidName.indexOf('redacted') === -1) {
-      measuringHeader = `Measuring Wi-Fi (${ssidName})`;
+      measuringHeader = fill(t('Measuring Wi-Fi ({ssid})'), { 'ssid': ssidName });
       display.header = measuringHeader;
     }
 
@@ -427,12 +444,10 @@ export class Measurement {
 
     if (before.bssid !== after.bssid || before.ssid !== after.ssid ||
       before.band !== after.band || before.channel !== after.channel) {
-      throw new Error(
-        'Wi-Fi connection changed during the measurement (different access point, band or channel). Stay in one place and try again.',
-      );
+      throw new Error(t('Wi-Fi connection changed during the measurement (different access point, band or channel). Stay in one place and try again.'));
     }
 
-    display.header = 'Saving';
+    display.header = t('Saving');
     Measurement.send(display);
 
     const strength: number = Measurement.average(strengths);
@@ -476,7 +491,7 @@ export class Measurement {
   private static async scanNearby(): Promise<ScanOutcome> {
     const scan = await WifiScanner.scanWifi(true);
     if (Measurement.cancelled) {
-      throw new Error('Measurement cancelled');
+      throw new Error(t('Measurement cancelled'));
     }
     if (scan.reason !== '') {
       return { nearby: null, reason: scan.reason };
@@ -488,8 +503,8 @@ export class Measurement {
     return {
       nearby: null,
       reason: scan.SSIDs.length > 0
-        ? 'The scan found networks, but the system hides their addresses.'
-        : 'The scan found no networks.',
+        ? t('The scan found networks, but the system hides their addresses.')
+        : t('The scan found no networks.'),
     };
   }
 
@@ -505,19 +520,19 @@ export class Measurement {
     const address: ServerAddress | null = parseServerAddress(settings.iperfServerAdrs);
     if (address === null) {
       return skip(
-        `${badAddressReason(settings.iperfServerAdrs)} The speed test was skipped. Set the server in Settings, or switch to signal only.`,
+        `${badAddressReason(settings.iperfServerAdrs)} ${t('The speed test was skipped. Set the server in Settings, or switch to signal only.')}`,
       );
     }
     if (!(settings.testDuration > 0)) {
-      return skip('The speed test duration must be at least 1 second. The speed test was skipped.');
+      return skip(t('The speed test duration must be at least 1 second. The speed test was skipped.'));
     }
     if (iperf3Version() === null) {
-      return skip(IPERF3_MISSING);
+      return skip(iperf3Missing());
     }
     const port: number = address.port === null ? 5201 : address.port;
     const reachable: boolean = await canConnect(address.host, port, 2000);
     if (!reachable) {
-      return skip(`${unreachableReason(settings.iperfServerAdrs)} The speed test was skipped.`);
+      return skip(`${unreachableReason(settings.iperfServerAdrs)} ${t('The speed test was skipped.')}`);
     }
     return { run: true, signalOnly: false, warning: '' };
   }

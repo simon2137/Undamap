@@ -17,7 +17,7 @@ import { percentageToRssi } from '../model/Format';
 import { RADIUS_MD, RADIUS_SM } from '../common/Theme';
 import { PLUS, ROTATE_CCW, X } from '../common/Icons';
 import { AppButton, IconButton, palette, TEXT_XS, hexToRgba } from '../components/Ui';
-import { t } from '../common/I18n';
+import { fill, t } from '../common/I18n';
 
 /** How finely the preview strip is sampled. */
 const STRIP_SAMPLES: number = 120;
@@ -466,7 +466,10 @@ struct GradientStopRow {
       .width('100%')
       .alignItems(VerticalAlign.Center)
 
-      Text(`${Math.round(this.stopPosition * 100)}% signal, about ${percentageToRssi(this.stopPosition * 100)} dBm`)
+      Text(fill(t('{percent}% signal, about {dbm} dBm'), {
+        'percent': String(Math.round(this.stopPosition * 100)),
+        'dbm': String(percentageToRssi(this.stopPosition * 100)),
+      }))
         .fontSize(TEXT_XS)
         .fontColor(palette().mutedForeground)
         .width('100%')

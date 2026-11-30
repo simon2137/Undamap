@@ -788,3 +788,53 @@ if (this.lang === 'en') {
 诊断"批量 Use/Ignore 慢"时在 `AppStore.persist`、`SurveyStore.mutate`、`HeatmapsTab.renderNow`、`PointsTab.deleteSelected` 加的 `Date.now()` 计时日志全部移除（`AppStore` / `HeatmapsTab` 因此不再需要 `getLogger`，一并删掉 import 与 logger 常量）。`WifiScanner` 里的 `scan settle … ms` 是 §8.3 自适应扫描的正常日志，保留。
 
 同时把 `SurveyOps.setPointsEnabled(survey, ids, enabled)` 接上：`PointsTab.setSelectedEnabled` 现在走一次 read-modify-write，而不是每点一次 `updatePoint`（每次都会整份读写 + 全量 JSON 解析），批量 Use/Ignore 不再逐点落盘。
+
+## 12. 第二轮多语言：测量与文件的动态文案（已在 2in1 与平板验收）
+
+§11.4 只覆盖了渲染处直接写死的串。截图反馈暴露了另一类：**"无法测量"标题已经是中文，下面的正文仍是英文**（`Wi-Fi is off or not connected to a network.`）。原因是这类串不是渲染处产生的，而是测量流程、文件读写、iperf 客户端在别处拼好后塞进 `job.error` / toast / 步骤头里，面板只是原样显示。
+
+### 12.1 两条新规则
+
+1. **在哪产生就在哪翻译**。`Measurement`、`WifiScanner`、`ServerAddress`、`Iperf`、`IperfCommands`、`SurveyStore`、`Schema`、`AppStore` 里产生的文案，在产生处调 `t()`，不在显示处补。这样 toast、测量面板、控制台日志看到的是同一份。
+2. **模块级常量必须改成函数**。`const NOT_CONNECTED = t('...')` 会在模块加载那一刻把当时的语言固化下来，之后切语言不生效。全部改成 `function notConnectedMessage(): string { return t('...'); }` 这种形式，调用时才算语言。本轮改了 `notConnectedMessage` / `scanRejectedMessage` / `locationMessage` / `iperf3Missing`，以及 `Measurement` 里的 `PENDING` / `OFF` / `SKIPPED`（改为 `pendingText()` / `offText()` / `skippedText()`）。
+
+模板串不能当字典 key，用占位符 + `fill()`：`fill(t('The speed test failed ({error}). The signal reading was saved without speed.'), { 'error': ... })`。本轮这样改了约 15 处，`I18n.ets` 新增约 80 条（分类：测量中断原因、测量步骤标题、toast 与文件错误、计数与小模板、iperf3 额外选项）。
+
+### 12.2 面板不显示正文的真正原因（不是翻译问题）
+
+翻译就位后日志已确认 `job.error` 是中文（`finish error err=Wi-Fi 已关闭或未连接网络。`），但面板**整块不出现**。根因是 ArkUI 的状态观察：
+
+- `AppStore.job` 是普通 static，不是 `@StorageLink`。`FloorplanTab` 里 `if (AppStore.job !== null)` 这个条件没有任何可观察依赖，`AppStore.bump()` 递增 `rev` 时 ArkUI 不会把该分支标脏，所以面板永远不创建。
+- `MeasurementPanelView` 内部同理：`build()` 里所有 `AppStore.job.state` 判断、`Text(this.title())` / `Text(this.message())` 都是普通函数/静态读取，`@Watch('onChanged')` 触发后节点也不会重绘。所以即使面板出现，也停在创建时的状态（实测出现过"面板显示但一直是开始测量 + 取消按钮"）。
+
+修法（两处都要）：
+
+```ets
+// FloorplanTab：条件里显式读一次 rev，让分支可观察
+if (this.rev >= 0 && AppStore.job !== null) {
+  MeasurementPanelView().margin({ right: 16, bottom: 16 }).width(352)
+}
+```
+
+```ets
+// MeasurementPanelView：把要画的东西全部镜像进 @State，在 onChanged() 里填
+@State private shown: boolean = false;
+@State private state: string = '';
+@State private titleText: string = '';
+@State private bodyText: string = '';
+@State private warningText: string = '';
+@State private mode: string = 'signal';
+@State private fieldStrength: string = '-';
+@State private fieldTcp: string = '-/- Mbps';
+@State private fieldUdp: string = 'Off';
+```
+
+`build()` 与两个 `@Builder` 只读这些 `@State`，不再碰 `AppStore.job`。原 `title()` / `message()` / `mode()` / `fields*()` / `warningText()` 改成 `computeTitle()` / `computeMessage()`，只在 `onChanged()` 里调用。`rev` 的隐藏 `Text` 也一并去掉，不再需要。
+
+### 12.3 验收
+
+- **2in1 模拟器（简体中文）**：平面图上点一下 → 右下角面板标题 `无法测量`，正文 `Wi-Fi 已关闭或未连接网络。`，右上角关闭按钮可点。
+- **2in1（English）**：同样操作 → `Could not measure` + `Wi-Fi is off or not connected to a network.`，与上游英文逐字一致。
+- **平板模拟器（简体中文）**：`无法测量` + `Wi-Fi 已关闭或未连接网络。`，位置在右下角，不与帮助气泡重叠。
+- 面板在 `running` 状态仍显示步骤头、信号/速率字段与"取消"，`done` 状态 2.5 秒自动收起，均未回归。
+- 构建 0 ArkTS:ERROR。三处临时 `logger.info`（`start` / `finish` / `runSurveyTests threw`）已删除。

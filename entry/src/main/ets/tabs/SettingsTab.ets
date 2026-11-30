@@ -390,6 +390,6 @@ export struct SettingsTab {
     }
     AppStore.flushSettings();
     AppStore.deleteFloorplan();
-    AppStore.toast(`Floor plan deleted: ${name}`);
+    AppStore.toast(fill(t('Floor plan deleted: {name}'), { 'name': name }));
   }
 }

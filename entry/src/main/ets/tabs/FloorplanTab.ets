@@ -67,7 +67,7 @@ import { Measurement } from '../wifi/Measurement';
 import { MeasurementPanelView } from '../components/MeasurementPanelView';
 import { POINT_LABEL_MAX } from '../model/Defaults';
 import { getLogger } from '../common/Log';
-import { t } from '../common/I18n';
+import { fill, t } from '../common/I18n';
 
 const logger = getLogger('floorplan');
 
@@ -278,7 +278,8 @@ export struct FloorplanTab {
         this.redraw();
       }).catch((err: Error) => {
         logger.error(`Decoding the floor plan failed: ${err.message}`);
-        this.imageError = `The floor plan "${name}" could not be loaded. Pick another one at the top of the page.`;
+        this.imageError = fill(t('The floor plan "{name}" could not be loaded. Pick another one at the top of the page.'),
+          { 'name': name });
       });
     } catch (e) {
       logger.error(`Reading the floor plan failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -941,7 +942,10 @@ export struct FloorplanTab {
       .width('100%')
       .alignItems(HorizontalAlign.Start)
 
-      if (AppStore.job !== null) {
+      // The revision is read here on purpose: AppStore.job is a plain static,
+      // so a condition on it alone never marks this branch dirty when a job
+      // starts or ends and the panel would never appear.
+      if (this.rev >= 0 && AppStore.job !== null) {
         MeasurementPanelView()
           .margin({ right: 16, bottom: 16 })
           .width(352)
@@ -992,7 +996,8 @@ export struct FloorplanTab {
           .fontColor(palette().foreground)
       } else {
         AppIcon({ path: CHART_AREA, iconSize: 16, color: palette().brand })
-        Text(`${this.pointCount()} spots so far. A dozen or so, spread over the plan, make a good map.`)
+        Text(fill(t('{count} spots so far. A dozen or so, spread over the plan, make a good map.'),
+            { 'count': String(this.pointCount()) }))
           .fontSize(TEXT_SM)
           .fontColor(palette().foreground)
         Text(t('See the heat map'))
@@ -1114,7 +1119,9 @@ export struct FloorplanTab {
       if (point.nearby !== undefined) {
         Column({ space: 4 }) {
           Row({ space: 4 }) {
-            Text(`${point.nearby.length} access point${point.nearby.length === 1 ? '' : 's'} in range`)
+            Text(point.nearby.length === 1
+              ? fill(t('{count} access point in range'), { 'count': String(point.nearby.length) })
+              : fill(t('{count} access points in range'), { 'count': String(point.nearby.length) }))
               .fontSize(TEXT_XS)
               .fontColor(palette().mutedForeground)
             Blank()

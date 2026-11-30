@@ -52,7 +52,7 @@ import {
   scannedNetworks,
 } from '../model/NearbyNetworks';
 import { CHEVRON_DOWN, DOWNLOAD, FLASK_CONICAL, MAXIMIZE_2, X } from '../common/Icons';
-import { fill, t } from '../common/I18n';
+import { fill, pointsCount, t } from '../common/I18n';
 
 
 const METRIC_ORDER: string[] = [
@@ -335,7 +335,8 @@ struct HeatmapTileView {
       const name: string = this.item.title.replace(/[^\w]+/g, '_') + '.png';
       await saveBinaryFile(context, name, new Uint8Array(data), 'image/png');
     } catch (e) {
-      AppStore.toast(`Could not save the image: ${e instanceof Error ? e.message : String(e)}`);
+      AppStore.toast(fill(t('Could not save the image: {error}'),
+        { 'error': e instanceof Error ? e.message : String(e) }));
     }
   }
 
@@ -1499,7 +1500,7 @@ export struct HeatmapsTab {
           .fontWeight(FontWeight.Medium)
           .fontColor(palette().foreground)
         Blank()
-        Text(`${item.count} point${item.count === 1 ? '' : 's'}`)
+        Text(pointsCount(item.count))
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
       }

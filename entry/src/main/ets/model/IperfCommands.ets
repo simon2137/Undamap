@@ -4,6 +4,7 @@
  * Ported from src/lib/iperfUtils.ts.
  */
 import { IperfCommands } from './Types';
+import { fill, t } from '../common/I18n';
 
 /** What each option does that the app itself decides. */
 const MANAGED_NAMES: string[] = [
@@ -20,25 +21,25 @@ function managedReason(name: string): string {
   switch (name) {
     case '-c':
     case '--client':
-      return 'the server, from Settings';
+      return t('the server, from Settings');
     case '-p':
     case '--port':
-      return 'the port, from the server address';
+      return t('the port, from the server address');
     case '-t':
     case '--time':
-      return 'the test duration, from Settings';
+      return t('the test duration, from Settings');
     case '-J':
     case '--json':
-      return 'the JSON output the app reads';
+      return t('the JSON output the app reads');
     case '-R':
     case '--reverse':
-      return 'download or upload, by test';
+      return t('download or upload, by test');
     case '-u':
     case '--udp':
-      return 'TCP or UDP, by test';
+      return t('TCP or UDP, by test');
     case '-s':
     case '--server':
-      return 'server mode';
+      return t('server mode');
     default:
       return '';
   }
@@ -59,20 +60,21 @@ export function iperfOptionName(arg: string): string {
 /** Why these extra options can't be used, or "" when they can. */
 export function iperfArgsProblem(args: string[]): string {
   if (args.length > 40) {
-    return 'has too many options';
+    return t('has too many options');
   }
   for (const arg of args) {
     if (arg.length > 200) {
-      return 'has an option that is too long';
+      return t('has an option that is too long');
     }
     if (arg.indexOf('\u0000') !== -1 || arg.indexOf('\r') !== -1 || arg.indexOf('\n') !== -1) {
-      return 'has a line break in an option';
+      return t('has a line break in an option');
     }
   }
   for (const arg of args) {
     const name: string = iperfOptionName(arg);
     if (name.length > 0 && MANAGED_NAMES.indexOf(name) !== -1) {
-      return `sets ${name} (${managedReason(name)}), which the app sets itself`;
+      return fill(t('sets {name} ({reason}), which the app sets itself'),
+        { 'name': name, 'reason': managedReason(name) });
     }
   }
   return '';

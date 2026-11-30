@@ -14,6 +14,7 @@ import { WifiResults, WifiScanResults } from '../model/Types';
 import { emptyWifiResults } from '../model/Defaults';
 import { normalizeMacAddress, percentageToRssi, rssiToPercentage } from '../model/Format';
 import { getLogger } from '../common/Log';
+import { fill, t } from '../common/I18n';
 
 const logger = getLogger('wifi');
 
@@ -49,13 +50,25 @@ function scanSignature(list: wifiManager.WifiScanInfo[]): string {
   return parts.join('|');
 }
 
-/** The message the web app shows when there is no connection. */
-export const NOT_CONNECTED_MESSAGE: string = 'Wi-Fi is off or not connected to a network.';
+/**
+ * The message the web app shows when there is no connection.
+ *
+ * A function, not a constant: t() reads the language at call time, and a
+ * module-level constant would freeze whichever language was in force when
+ * the module loaded. These sentences end up in the measurement panel's body
+ * (job.error), which is the only place they are shown, so they are
+ * translated here rather than there.
+ */
+export function notConnectedMessage(): string {
+  return t('Wi-Fi is off or not connected to a network.');
+}
 /** A scan the system refused because the last one was too recent. */
-const SCAN_REJECTED_MESSAGE: string =
-  'The system refused to scan again so soon after the last scan. Measure this spot again in a few seconds.';
-const LOCATION_MESSAGE: string =
-  'Wi-Fi Heatmapper needs the Location permission to read Wi-Fi networks. Allow it in Settings, then try again.';
+function scanRejectedMessage(): string {
+  return t('The system refused to scan again so soon after the last scan. Measure this spot again in a few seconds.');
+}
+function locationMessage(): string {
+  return t('Wi-Fi Heatmapper needs the Location permission to read Wi-Fi networks. Allow it in Settings, then try again.');
+}
 
 export class WifiScanner {
   /** true while a developer mock mode is on (no Wi-Fi hardware needed). */
@@ -99,7 +112,7 @@ export class WifiScanner {
       return { SSIDs: [], reason: '' };
     }
     if (!(await WifiScanner.isWifiOn())) {
-      return { SSIDs: [], reason: NOT_CONNECTED_MESSAGE };
+      return { SSIDs: [], reason: notConnectedMessage() };
     }
     return { SSIDs: [], reason: '' };
   }
@@ -111,11 +124,11 @@ export class WifiScanner {
     }
     try {
       if (!(await WifiScanner.isWifiOn())) {
-        return { SSIDs: [], reason: NOT_CONNECTED_MESSAGE };
+        return { SSIDs: [], reason: notConnectedMessage() };
       }
       const info = await wifiManager.getLinkedInfo();
       if (info.ssid === '' || info.connState !== wifiManager.ConnState.CONNECTED) {
-        return { SSIDs: [], reason: NOT_CONNECTED_MESSAGE };
+        return { SSIDs: [], reason: notConnectedMessage() };
       }
       const reading: WifiResults = emptyWifiResults();
       reading.ssid = info.ssid;
@@ -137,7 +150,7 @@ export class WifiScanner {
     } catch (e) {
       const message: string = e instanceof Error ? e.message : String(e);
       logger.warn(`getWifi failed: ${message}`);
-      return { SSIDs: [], reason: `Cannot get wifi info: ${message}` };
+      return { SSIDs: [], reason: fill(t('Cannot get wifi info: {message}'), { 'message': message }) };
     }
   }
 
@@ -155,7 +168,7 @@ export class WifiScanner {
     }
     try {
       if (!(await WifiScanner.isWifiOn())) {
-        return { SSIDs: [], reason: NOT_CONNECTED_MESSAGE };
+        return { SSIDs: [], reason: notConnectedMessage() };
       }
       if (fresh) {
         // Remember the stale list first: `scan()` returns as soon as the
@@ -176,7 +189,7 @@ export class WifiScanner {
           // point is still saved, without the scan (same as a failed scan in
           // the web app).
           logger.info('scan settle 0 ms (REJECTED)');
-          return { SSIDs: [], reason: SCAN_REJECTED_MESSAGE };
+          return { SSIDs: [], reason: scanRejectedMessage() };
         }
         {
           // Time the wait, not just the outcome: SCAN_SETTLE_MS is only a
@@ -226,7 +239,7 @@ export class WifiScanner {
     } catch (e) {
       const message: string = e instanceof Error ? e.message : String(e);
       logger.warn(`scanWifi failed: ${message}`);
-      return { SSIDs: [], reason: `Cannot get wifi info: ${message}` };
+      return { SSIDs: [], reason: fill(t('Cannot get wifi info: {message}'), { 'message': message }) };
     }
   }
 

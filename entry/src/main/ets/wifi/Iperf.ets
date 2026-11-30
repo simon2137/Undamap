@@ -10,6 +10,7 @@ import { IperfTestProperty } from '../model/Types';
 import { parseServerAddress } from '../model/ServerAddress';
 import { DEFAULT_IPERF_PORT } from '../model/Defaults';
 import { getLogger } from '../common/Log';
+import { t } from '../common/I18n';
 
 const logger = getLogger('iperf');
 
@@ -174,7 +175,7 @@ export async function runIperfTest(
     // it takes the configured duration, so the progress panel behaves as usual
     mockStopped = false;
     if (!(await mockWait(duration))) {
-      throw new IperfError('The speed test was stopped.');
+      throw new IperfError(t('The speed test was stopped.'));
     }
     mockStep += 1;
     const wobble: number = ((mockStep * 7919) % 17) / 100;
@@ -202,7 +203,7 @@ export async function runIperfTest(
     };
   }
   if (iperf3Version() === null) {
-    throw new IperfError('the native iperf3 client is not available');
+    throw new IperfError(t('the native iperf3 client is not available'));
   }
   const config: IperfNativeConfig = nativeConfig({
     host: host,
@@ -227,15 +228,15 @@ export async function runIperfTest(
         break;
       }
       if (state === 4) {
-        throw new IperfError(current.errorMessage !== '' ? current.errorMessage : 'the speed test failed');
+        throw new IperfError(current.errorMessage !== '' ? current.errorMessage : t('the speed test failed'));
       }
     }
     if (result === null) {
       iperfNative.stopTest(instance);
-      throw new IperfError('the speed test did not finish in time');
+      throw new IperfError(t('the speed test did not finish in time'));
     }
     if (!result.success) {
-      throw new IperfError(result.errorMessage !== '' ? result.errorMessage : 'the speed test failed');
+      throw new IperfError(result.errorMessage !== '' ? result.errorMessage : t('the speed test failed'));
     }
     return toProperty(result, udp);
   } finally {
@@ -264,7 +265,7 @@ export function stopIperfTest(): void {
 function toProperty(result: IperfNativeResult, udp: boolean): IperfTestProperty {
   const bitsPerSecond: number = Math.round(result.totalBandwidthMbps * 1e6);
   if (!Number.isFinite(bitsPerSecond)) {
-    throw new IperfError('No bits per second found in iperf results. This is fatal.');
+    throw new IperfError(t('No bits per second found in iperf results. This is fatal.'));
   }
   const property: IperfTestProperty = {
     bitsPerSecond: bitsPerSecond,

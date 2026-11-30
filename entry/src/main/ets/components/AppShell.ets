@@ -232,7 +232,8 @@ export struct AppShell {
         if (firstName === '') {
           firstName = item.name;
         }
-        AppStore.toast(`Floor plan added: ${item.name} is now the current floor plan.`);
+        AppStore.toast(fill(t('Floor plan added: {name} is now the current floor plan.'),
+          { 'name': item.name }));
       }
       if (firstName !== '') {
         AppStore.flushSettings();
@@ -241,7 +242,7 @@ export struct AppShell {
     } catch (e) {
       const message: string = e instanceof Error ? e.message : String(e);
       logger.warn(`Upload failed: ${message}`);
-      AppStore.toast(`Upload failed: ${message}`);
+      AppStore.toast(fill(t('Upload failed: {error}'), { 'error': message }));
     } finally {
       this.uploading = false;
     }

@@ -26,7 +26,7 @@ import {
   ROTATE_CCW,
   X,
 } from '../common/Icons';
-import { t } from '../common/I18n';
+import { fill, t } from '../common/I18n';
 import {
   AppButton,
   AppIcon,
@@ -895,7 +895,7 @@ struct IperfOptionsField {
         this.optionField()
       }
       if (this.error !== '') {
-        Text(`${this.error} Not saved.`)
+        Text(`${this.error} ${t('Not saved.')}`)
           .fontSize(TEXT_XS)
           .fontColor(palette().destructive)
       } else if (this.draft.trim() === '') {
@@ -951,12 +951,12 @@ struct IperfOptionsField {
     this.draft = text;
     const args: string[] | null = splitArgs(text);
     if (args === null) {
-      this.error = 'A quote is not closed.';
+      this.error = t('A quote is not closed.');
       return;
     }
     const problem: string = iperfArgsProblem(args);
     if (problem !== '') {
-      this.error = `This ${problem}.`;
+      this.error = fill(t('This {problem}.'), { 'problem': problem });
       return;
     }
     this.error = '';

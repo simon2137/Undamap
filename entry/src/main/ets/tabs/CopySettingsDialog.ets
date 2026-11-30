@@ -13,7 +13,7 @@ import { sanitizeFilename } from '../model/Schema';
 import { AppStore } from '../store/AppStore';
 import { RADIUS_MD } from '../common/Theme';
 import { AppButton, AppCheckbox, ModalFrame, palette, TEXT_SM, TEXT_XS } from '../components/Ui';
-import { t } from '../common/I18n';
+import { fill, t } from '../common/I18n';
 
 const DIALOG_WIDTH: number = 448;
 
@@ -273,10 +273,11 @@ export struct CopySettingsDialog {
     const failure: string = AppStore.copySettingsFrom(this.from, parts);
     this.copying = false;
     if (failure !== '') {
-      AppStore.toast(`Change not saved: ${failure}`);
+      AppStore.toast(fill(t('Change not saved: {error}'), { 'error': failure }));
       return;
     }
     this.onClose();
-    AppStore.toast(`Settings copied: ${this.labels()} from ${this.from}.`);
+    AppStore.toast(fill(t('Settings copied: {labels} from {name}.'),
+      { 'labels': this.labels(), 'name': this.from }));
   }
 }

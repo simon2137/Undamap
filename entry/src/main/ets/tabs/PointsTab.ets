@@ -1080,7 +1080,7 @@ export struct PointsTab {
   @Builder
   selectionBar() {
     Row({ space: 4 }) {
-      Text(`${this.selected.length} selected`)
+      Text(fill(t('{count} selected'), { 'count': String(this.selected.length) }))
         .fontSize(TEXT_SM)
         .fontColor(palette().foreground)
         .fontFeature('"tnum" 1')
