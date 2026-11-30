@@ -117,7 +117,11 @@ export function nativeConfig(config: IperfConfig): IperfNativeConfig {
     omitSeconds: 0,
     reverse: config.reverse,
     useUdp: config.udp,
-    udpBandwidth: 1,
+    // iperf3's own default when -b is absent is 1 Mbit/s, which makes a UDP
+    // test look broken. The app's default commands always pass -b 100M, so
+    // this only matters if a user clears them; 0 tells the native side to use
+    // its own default (100 Mbit/s) instead of silently testing at 1 Mbit/s.
+    udpBandwidth: 0,
   };
   const extra: string[] = config.extra;
   let i: number = 0;

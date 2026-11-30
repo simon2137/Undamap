@@ -31,6 +31,24 @@ typedef SOCKET socket_t;
 typedef int socket_t;
 #endif
 
+/**
+ * The errno of the last failed send/recv, so a failure can say WHY it failed.
+ * A read that times out and a read the peer closed both surface as "no byte",
+ * and the two need different fixes; without this the message cannot tell them
+ * apart. thread_local because every test runs on its own worker thread.
+ */
+static thread_local int g_lastSocketError = 0;
+
+static std::string socketErrorText() {
+#ifdef _WIN32
+    int code = g_lastSocketError != 0 ? g_lastSocketError : WSAGetLastError();
+    return "wsa " + std::to_string(code);
+#else
+    int code = g_lastSocketError != 0 ? g_lastSocketError : errno;
+    return std::string(strerror(code)) + " (errno " + std::to_string(code) + ")";
+#endif
+}
+
 static const int CONTROL_PORT = 5201;
 
 /**
@@ -65,6 +83,9 @@ void IperfCore::setConfig(const TestConfig& config) {
     config_ = config;
     if (config_.numStreams < 1) config_.numStreams = 1;
     if (config_.duration < 1) config_.duration = 1;
+    // 0 means "not specified": a UDP test cannot run at 0 Mbit/s, and testing
+    // at iperf3's 1 Mbit/s default would look like a broken module.
+    if (config_.udpBandwidth <= 0) config_.udpBandwidth = 100;
     // The buffer length is the TCP write size and the UDP datagram size at the
     // same time. iperf3's own default is 128 KB for TCP and 1460 for UDP; a
     // 128 KB datagram cannot be sent at all (the UDP limit is 65507 bytes), so
@@ -135,9 +156,21 @@ static bool sendAll(int fd, const void* data, size_t len) {
 static bool recvAll(int fd, void* data, size_t len) {
     char* p = static_cast<char*>(data);
     size_t got = 0;
+    g_lastSocketError = 0;
     while (got < len) {
         int n = ::recv(fd, p + got, static_cast<int>(len - got), 0);
-        if (n <= 0) return false;
+        if (n <= 0) {
+            if (n < 0) {
+#ifdef _WIN32
+                g_lastSocketError = WSAGetLastError();
+#else
+                g_lastSocketError = errno;
+#endif
+            } else {
+                g_lastSocketError = 0;  // an orderly close, not an error
+            }
+            return false;
+        }
         got += static_cast<size_t>(n);
     }
     return true;
@@ -239,12 +272,24 @@ bool IperfCore::connectControl(int& controlFd) {
  */
 bool IperfCore::negotiate(int controlFd, std::string& cookie, int& dataPort) {
     cookie = generateCookie();
-    if (!sendAll(controlFd, cookie.data(), cookie.size())) return false;
+    if (!sendAll(controlFd, cookie.data(), cookie.size())) {
+        result_.errorMessage = "The server closed the control connection while the greeting was sent (" +
+                               socketErrorText() + ")";
+        return false;
+    }
 
     int state = recvState(controlFd);
     if (state != PARAM_EXCHANGE) {
-        result_.errorMessage = "The server did not accept the greeting (state " +
-                               std::to_string(state) + ")";
+        // -1 covers three very different situations, and the message has to say
+        // which one it is: the peer closed, the read timed out, or the server
+        // answered with something unexpected.
+        if (state < 0) {
+            result_.errorMessage = "The server did not accept the greeting (state -1: " +
+                                   socketErrorText() + ")";
+        } else {
+            result_.errorMessage = "The server did not accept the greeting (state " +
+                                   std::to_string(state) + ")";
+        }
         return false;
     }
 
@@ -313,11 +358,15 @@ int IperfCore::createDataConnection(int port) {
     }
     freeaddrinfo(res);
 
-    int bufSize = config_.bufferLen * 4;
-    if (bufSize < 65536) bufSize = 65536;
-    setsockopt(fd, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&bufSize), sizeof(bufSize));
-    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&bufSize), sizeof(bufSize));
-
+    // Deliberately NO SO_RCVBUF / SO_SNDBUF here, which is what iperf3 does.
+    //
+    // A socket buffer that is set by hand turns off the kernel's receive
+    // window autotuning, and the window then stays at the value we asked for.
+    // That capped a download at window/RTT: 512 KB over an 8.9 ms Wi-Fi path
+    // measured 459 Mbit/s, while the same link uploaded at 935 Mbit/s (the
+    // upload direction is limited by the SERVER's window, which autotunes).
+    // Left alone, the kernel grows the window to the bandwidth-delay product
+    // and the two directions come out symmetric, as they should.
     return static_cast<int>(fd);
 }
 
@@ -428,12 +477,12 @@ void IperfCore::runTcpTest(int controlFd, const std::string& cookie, int dataPor
 
     int64_t totalBytes = 0;
     for (size_t s = 0; s < dataFds.size(); s++) {
-#ifdef _WIN32
-        closesocket(dataFds[s]);
-#else
-        close(dataFds[s]);
-#endif
         totalBytes += perStream[s];
+        // The streams are NOT closed here. iperf3 closes them after TEST_END has
+        // been acknowledged, and closing first leaves the server looking at a
+        // stream that vanished mid-test - which then poisons the next test's
+        // control exchange. workerFunc() closes them.
+        openDataFds_.push_back(dataFds[s]);
     }
     result_.totalBytes = totalBytes;
 }
@@ -632,12 +681,8 @@ void IperfCore::runUdpTest(int controlFd, const std::string& cookie, int dataPor
 
     int64_t totalBytes = 0;
     for (size_t s = 0; s < dataFds.size(); s++) {
-#ifdef _WIN32
-        closesocket(dataFds[s]);
-#else
-        close(dataFds[s]);
-#endif
         totalBytes += perStream[s];
+        openDataFds_.push_back(dataFds[s]);
     }
     result_.totalBytes = totalBytes;
 }
@@ -782,6 +827,18 @@ void IperfCore::workerFunc() {
         recvState(controlFd);          // DISPLAY_RESULTS
         sendAll(controlFd, "\x10", 1); // IPERF_DONE
     }
+
+    // Only now, after the server has walked the whole exchange, are the data
+    // streams closed - the same order iperf3 uses. Closing them at the end of
+    // the test left the server with a stream that disappeared mid-test.
+    for (size_t i = 0; i < openDataFds_.size(); i++) {
+#ifdef _WIN32
+        closesocket(openDataFds_[i]);
+#else
+        close(openDataFds_[i]);
+#endif
+    }
+    openDataFds_.clear();
 
     result_.totalBytes = clientBytes;
     result_.totalBandwidthMbps = clientBytes * 8.0 / 1e6 / duration;

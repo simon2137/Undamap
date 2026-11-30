@@ -101,6 +101,13 @@ private:
     TestResult result_;
     ProgressCallback progressCb_;
     ResultCallback resultCb_;
+    /**
+     * Data streams kept open until the result exchange is finished. iperf3
+     * closes them after IPERF_DONE; closing them at the end of the transfer
+     * makes the server see a stream that vanished mid-test, which then breaks
+     * the next test's control exchange.
+     */
+    std::vector<int> openDataFds_;
 
     void workerFunc();
     bool connectControl(int& controlFd);
