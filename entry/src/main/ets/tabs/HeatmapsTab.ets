@@ -830,54 +830,53 @@ export struct HeatmapsTab {
         .width('100%')
 
         Row({ space: 24 }) {
-          Scroll() {
-            // The web sidebar is `space-y-6`: 24px between the blocks.
-            Column({ space: 24 }) {
-              this.showBlock()
-              if (this.anyScans() && this.showScanned) {
-                this.scannedBlock()
-              }
-              if (this.anyIperfSelected()) {
-                this.propertyBlock()
-              }
-              this.colourScalesBlock()
-              AppButton({
-                label: t('Colours and opacity'),
-                variant: 'outline',
-                small: true,
-                iconPath: FLASK_CONICAL,
-                onTap: () => {
-                  this.showLook = true;
-                },
-              })
-              this.labelsBlock()
-              this.radiusBlock()
-              if (this.selectedMetrics.indexOf('signalStrength') !== -1) {
-                Row({ space: 10 }) {
-                  AppCheckbox({
-                    checked: this.asPercentage,
-                    onToggle: (value: boolean) => {
-                      this.asPercentage = value;
-                      this.scheduleRender();
-                    },
-                  })
-                  Text(this.asPercentage ? t('Signal legend in percent') : t('Signal legend in dBm'))
-                    .fontSize(TEXT_SM)
-                    .fontColor(palette().foreground)
-                }
-                .width('100%')
-              }
-              Text(this.pointsUsedText())
-                .fontSize(TEXT_XS)
-                .fontColor(palette().mutedForeground)
+          // The web sidebar is `space-y-6` (24px between the blocks) and
+          // `lg:sticky`: it keeps its full height and the *page* scrolls.
+          // It used to be an inner Scroll capped at `maxHeight: '100%'`,
+          // which cut the last row in half (the radius readout lost its
+          // bottom) and left the slider, the legend switch and the points
+          // line unreachable behind a blank band at the bottom-left.
+          Column({ space: 24 }) {
+            this.showBlock()
+            if (this.anyScans() && this.showScanned) {
+              this.scannedBlock()
             }
-            .alignItems(HorizontalAlign.Start)
-            .width('100%')
+            if (this.anyIperfSelected()) {
+              this.propertyBlock()
+            }
+            this.colourScalesBlock()
+            AppButton({
+              label: t('Colours and opacity'),
+              variant: 'outline',
+              small: true,
+              iconPath: FLASK_CONICAL,
+              onTap: () => {
+                this.showLook = true;
+              },
+            })
+            this.labelsBlock()
+            this.radiusBlock()
+            if (this.selectedMetrics.indexOf('signalStrength') !== -1) {
+              Row({ space: 10 }) {
+                AppCheckbox({
+                  checked: this.asPercentage,
+                  onToggle: (value: boolean) => {
+                    this.asPercentage = value;
+                    this.scheduleRender();
+                  },
+                })
+                Text(this.asPercentage ? t('Signal legend in percent') : t('Signal legend in dBm'))
+                  .fontSize(TEXT_SM)
+                  .fontColor(palette().foreground)
+              }
+              .width('100%')
+            }
+            Text(this.pointsUsedText())
+              .fontSize(TEXT_XS)
+              .fontColor(palette().mutedForeground)
           }
           .width(256)
-          .align(Alignment.TopStart)
-          .scrollBar(BarState.Off)
-          .constraintSize({ maxHeight: '100%' })
+          .alignItems(HorizontalAlign.Start)
 
           Column({ space: 16 }) {
             this.gallery()
@@ -887,7 +886,10 @@ export struct HeatmapsTab {
         }
         .width('100%')
         .alignItems(VerticalAlign.Top)
-        .layoutWeight(1)
+        // No `layoutWeight(1)`: the row is the page's content, so it has to
+        // take the height of its taller column (the sidebar) and let the page
+        // scroll. Weighting it to the leftover space capped it at the
+        // viewport and clipped the sidebar's last rows.
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
@@ -948,7 +950,10 @@ export struct HeatmapsTab {
       }
     }
     .width('100%')
-    .height('100%')
+    // No `height('100%')`: the tab sits inside the page's Scroll, where 100%
+    // is the viewport — that capped the tab at one screen and clipped the
+    // sidebar's last rows. It takes its content's height instead, as the web
+    // page does.
     .bindContentCover(this.enlargedKey !== '', this.enlargeBuilder(), {
       modalTransition: ModalTransition.DEFAULT,
       onDisappear: () => {
