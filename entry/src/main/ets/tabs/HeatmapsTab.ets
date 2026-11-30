@@ -412,12 +412,15 @@ struct HeatmapTileView {
 
       if (this.showControls) {
         Row({ space: 4 }) {
+          // upstream HeatmapImage: `rounded-md bg-popover/90 p-1.5` buttons
+          // (28) holding `h-4 w-4` icons (16), lifted by `shadow-float` and
+          // with no border of their own.
           IconButton({
             path: MAXIMIZE_2,
             buttonSize: 28,
-            iconSize: 14,
+            iconSize: 16,
             bg: palette().popover,
-            bordered: true,
+            bordered: false,
             onTap: () => {
               this.onEnlarge();
             },
@@ -425,9 +428,9 @@ struct HeatmapTileView {
           IconButton({
             path: DOWNLOAD,
             buttonSize: 28,
-            iconSize: 14,
+            iconSize: 16,
             bg: palette().popover,
-            bordered: true,
+            bordered: false,
             onTap: () => {
               this.savePng();
             },

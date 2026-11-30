@@ -907,13 +907,16 @@ export struct FloorplanTab {
                 )
 
               // zoom controls
+              // upstream ZoomControls: one bordered popover holding h-7 w-7
+              // buttons (28) that carry no border of their own — the buttons
+              // only tint on hover — and h-4 w-4 icons (16), lucide's own box,
+              // so the mark keeps its 20/24 ink ratio instead of being shrunk.
               Row({ space: 2 }) {
                 IconButton({
                   path: ZOOM_OUT,
                   buttonSize: 28,
-                  iconSize: 14,
-                  bg: palette().popover,
-                  bordered: true,
+                  iconSize: 16,
+                  bg: '#00000000',
                   disabled: this.zoom <= MIN_ZOOM,
                   onTap: () => {
                     this.stepZoom(-1);
@@ -927,9 +930,8 @@ export struct FloorplanTab {
                 IconButton({
                   path: ZOOM_IN,
                   buttonSize: 28,
-                  iconSize: 14,
-                  bg: palette().popover,
-                  bordered: true,
+                  iconSize: 16,
+                  bg: '#00000000',
                   disabled: this.zoom >= MAX_ZOOM,
                   onTap: () => {
                     this.stepZoom(1);
@@ -938,9 +940,8 @@ export struct FloorplanTab {
                 IconButton({
                   path: MAXIMIZE,
                   buttonSize: 28,
-                  iconSize: 14,
-                  bg: palette().popover,
-                  bordered: true,
+                  iconSize: 16,
+                  bg: '#00000000',
                   disabled: this.zoom <= MIN_ZOOM,
                   onTap: () => {
                     this.resetView();

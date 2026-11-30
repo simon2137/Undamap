@@ -48,12 +48,19 @@ export const ROTATE_CCW: string = 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74
 /** lucide's Plus. */
 export const PLUS: string = 'M5 12h14 M12 5v14';
 
-/** lucide's ZoomIn: the lens, the handle and the cross. */
-export const ZOOM_IN: string = 'M5 12h14 M12 5v14 '
+/**
+ * lucide's ZoomIn: the lens, the handle and the plus.
+ *
+ * The plus of 1.63.0 is short and sits in the middle of the lens: the vertical
+ * stroke runs y=8..14 and the bar x=8..14, both centred on (11,11) — the lens
+ * centre, not the 24-grid centre. Drawing it from edge to edge (the obvious
+ * "M5 12h14 M12 5v14") is what makes the mark look hand-drawn and crooked.
+ */
+export const ZOOM_IN: string = 'M11 8v6 M8 11h6 '
   + 'M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z M21 21l-4.35-4.35';
 
-/** lucide's ZoomOut: the same, with the cross's bar only. */
-export const ZOOM_OUT: string = 'M5 12h14 '
+/** lucide's ZoomOut: the same, with the plus' bar only. */
+export const ZOOM_OUT: string = 'M8 11h6 '
   + 'M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z M21 21l-4.35-4.35';
 
 /** lucide's Maximize: the four corners, "fit to view". */
