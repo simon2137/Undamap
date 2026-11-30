@@ -19,7 +19,7 @@ import {
   influenceRadius,
   savedScale,
 } from '../model/HeatmapModel';
-import { HeatmapRender, HeatmapSpec, MapRender } from '../heatmap/HeatmapRender';
+import { HeatmapGeometry, HeatmapRender, HeatmapSpec, MapRender } from '../heatmap/HeatmapRender';
 import {
   AppButton,
   AppCheckbox,
@@ -322,6 +322,25 @@ struct HeatmapTileView {
     HeatmapRender.drawAll(this.ctx, doc, this.item, this.asPercentage, this.canvasW, this.canvasH);
   }
 
+  /**
+   * How far the tile's control buttons stop from the right edge, in vp.
+   *
+   * The tile's top-right corner belongs to the legend: its bar and its
+   * percentages are drawn into the image's last column. The web can hide its
+   * buttons there until hover; a touch screen shows them all the time, so
+   * they stop just left of that column instead of landing on the "100%".
+   */
+  private controlsInset(): number {
+    const geometry: HeatmapGeometry = this.item.geometry;
+    if (this.canvasW <= 0 || geometry.outW <= 0) {
+      return 0;
+    }
+    const scale: number = this.canvasW / geometry.outW;
+    const legend: number = (geometry.legendWidth + geometry.margin) * scale;
+    // two 28vp buttons, their gap and the row's own padding, plus a margin
+    return legend + 8;
+  }
+
   /** The composed map as a PNG, saved where the user chooses. */
   private async savePng(): Promise<void> {
     try {
@@ -382,8 +401,11 @@ struct HeatmapTileView {
         .padding(8)
         // the web puts these at the tile's top-right corner
         // (HeatmapImage.tsx:19 `absolute right-2 top-2`); they stay visible
-        // here because a touch screen has no hover to reveal them (D4)
-        .position({ top: 0, right: 0 })
+        // here because a touch screen has no hover to reveal them (D4).
+        // The corner itself belongs to the legend now that its type is drawn
+        // at the right size, so they stop at the legend's left edge instead
+        // of covering the "100%" label.
+        .position({ top: 0, right: this.controlsInset() })
       }
     }
     .width('100%')

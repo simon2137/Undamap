@@ -838,3 +838,50 @@ if (this.rev >= 0 && AppStore.job !== null) {
 - **平板模拟器（简体中文）**：`无法测量` + `Wi-Fi 已关闭或未连接网络。`，位置在右下角，不与帮助气泡重叠。
 - 面板在 `running` 状态仍显示步骤头、信号/速率字段与"取消"，`done` 状态 2.5 秒自动收起，均未回归。
 - 构建 0 ArkTS:ERROR。三处临时 `logger.info`（`start` / `finish` / `runSurveyTests threw`）已删除。
+
+---
+
+## 13. 热力图文字尺寸：canvas 的 `ctx.scale()` 不缩放字号（已在 2in1 与平板验收）
+
+### 13.1 现象
+
+用户对比截图指出：鸿蒙版热力图右侧图例的百分比（`100%`、`80%` …）明显比 Windows 版小，跟旁边的渐变条不成比例。
+
+### 13.2 根因：两个单位都没换算
+
+`HeatmapRender.drawAll()` 把图按"平面图像素"画好，再用 `ctx.scale(scale, scale)` 缩放到显示宽度（2in1 上约 1.84×）。渐变条、边框、平面图都跟着缩放，**但 `ctx.font` 的字号不跟着变**。查上游 `Heatmaps.tsx:277` 用的是 `${fontPx}px`（同样不缩放），区别在于浏览器里 canvas 坐标是 CSS px、字号也是 CSS px，两者同一单位；而 ArkUI 的 canvas 有两个坑叠在一起：
+
+1. **变换**：`ctx.scale()` 只作用于坐标和 `fillRect`/`roundRect`/`arc`，不作用于 `ctx.font`。按平面图像素算出的字号必须在写进 `ctx.font` 之前自己乘 `scale`。
+2. **密度**：canvas 的坐标单位是 **vp**，但 `ctx.font` 里的 `px` 是**物理像素**。同一个数字在 2× 屏上只有坐标所对应的 1/2 大小——这一条是"看起来小"的主因，比变换那一条影响更大。
+
+还有第三条容易踩的：**字号必须是整数**。`ctx.font` 的简写不接受小数 px，会静默回退到默认字号（比原字号还小）。第一版按 `Math.round(size*scale*100)/100` 保留了两位小数，实测标签反而从 13px 缩到 10px，就是这个原因。
+
+### 13.3 修法
+
+`HeatmapRender` 增加一个统一出口，所有画文字的地方都走它：
+
+```ets
+private static fontPx(size: number, scale: number): string {
+  const device: number = Math.round(size * scale * vp2px(1));
+  return `${device > 1 ? device : 1}px`;
+}
+```
+
+`scale` 从 `drawAll()` 一路传给 `drawPointValues()` / `drawAccessPoints()` / `drawLegend()` / `drawCaption()`，六个 `ctx.font` 赋值点全部改成 `HeatmapRender.fontPx(n, scale)`。
+
+### 13.4 顺带修的一处：图例挡住了瓦片按钮
+
+字号恢复正常后，`100%` 标签正好落在瓦片右上角的放大/下载按钮下面。上游能靠 hover 隐藏按钮规避，触摸屏没有 hover，所以给 `HeatmapTileView` 加 `controlsInset()`：按图例列宽（`legendWidth + margin`）× `scale` 换算出内缩量，按钮 `.position({ top: 0, right: controlsInset() })`，停在图例左侧、盖在平面图上，不再压住标签。
+
+### 13.5 验收（量化）
+
+同一张截图里量"图例条高度"与"`100%` 墨迹高度"，取比值与上游对比：
+
+| 端 | 图例条高 | `100%` 墨迹高 | 比值 |
+| --- | --- | --- | --- |
+| 上游 Windows（1489×902） | 642 px | 12 px | **0.0187** |
+| 平板模拟器 2880×1920 修复前 | 1315 px | 13 px | 0.0099 |
+| 平板模拟器 2880×1920 修复后 | 1315 px | 21–22 px | **0.0160–0.0167** |
+| 2in1 模拟器 3120×2080 修复后 | 1328 px | 21 px | **0.0158** |
+
+测点读数胶囊（`80%`、`65%` 等）同比例放大，与上游胶囊内字高/条高一致；标题 `Signal strength (%)` 与右下信息行（`Demo flat.png  18 points  10/25/2026`）未回归。平板与 2in1 均为 0 ArkTS:ERROR。

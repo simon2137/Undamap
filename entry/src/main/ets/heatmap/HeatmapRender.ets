@@ -467,14 +467,36 @@ export class HeatmapRender {
     ctx.lineWidth = 1;
     ctx.strokeRect(geometry.margin + 0.5, geometry.margin + 0.5, geometry.w - 1, geometry.h - 1);
     if (doc.showPointValues) {
-      HeatmapRender.drawPointValues(ctx, doc, item, asPercentage);
+      HeatmapRender.drawPointValues(ctx, doc, item, asPercentage, scale);
     }
-    HeatmapRender.drawAccessPoints(ctx, doc.accessPoints, geometry);
+    HeatmapRender.drawAccessPoints(ctx, doc.accessPoints, geometry, scale);
     if (item.range !== null) {
-      HeatmapRender.drawLegend(ctx, doc.gradient, item.spec, item.range, geometry, asPercentage);
+      HeatmapRender.drawLegend(ctx, doc.gradient, item.spec, item.range, geometry, asPercentage, scale);
     }
-    HeatmapRender.drawCaption(ctx, doc, item.spec, item.count, geometry, asPercentage);
+    HeatmapRender.drawCaption(ctx, doc, item.spec, item.count, geometry, asPercentage, scale);
     ctx.restore();
+  }
+
+  /**
+   * A font size for the canvas, given a size in plan pixels.
+   *
+   * Two units stand between the plan and the screen, and the canvas only
+   * converts one of them for us:
+   *
+   *  - the transform. `ctx.scale()` scales coordinates but never `ctx.font`,
+   *    so a size meant for plan pixels has to be multiplied by `scale`
+   *    (display width / planned width) by hand.
+   *  - the density. Canvas coordinates are vp, but a size in `ctx.font` is in
+   *    raw device pixels, so the same number is drawn at 1/density of the
+   *    size the coordinates would give it. On a 2x screen that halves the
+   *    type, which is exactly what "the percentages are tiny" looked like.
+   *
+   * Rounding matters too: the shorthand rejects a fractional size and falls
+   * back to its default, which is smaller still.
+   */
+  private static fontPx(size: number, scale: number): string {
+    const device: number = Math.round(size * scale * vp2px(1));
+    return `${device > 1 ? device : 1}px`;
   }
 
   private static drawPointValues(
@@ -482,12 +504,13 @@ export class HeatmapRender {
     doc: SurveyDocument,
     item: MapRender,
     asPercentage: boolean,
+    scale: number,
   ): void {
     const geometry: HeatmapGeometry = item.geometry;
     const font: number = Math.max(6, Math.round(geometry.fontPx * doc.pointValueScale / 100));
     const padX: number = Math.round(font * 0.4);
     const padY: number = Math.round(font * 0.2);
-    ctx.font = `600 ${font}px sans-serif`;
+    ctx.font = `600 ${HeatmapRender.fontPx(font, scale)} sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (const d of item.data) {
@@ -510,6 +533,7 @@ export class HeatmapRender {
     ctx: CanvasRenderer,
     accessPoints: AccessPoint[],
     geometry: HeatmapGeometry,
+    scale: number,
   ): void {
     const size: number = geometry.fontPx * 1.7;
     const half: number = size / 2;
@@ -549,7 +573,7 @@ export class HeatmapRender {
       ctx.restore();
       const label: string = accessPointName(ap);
       const pad: number = font * 0.3;
-      ctx.font = `600 ${font}px sans-serif`;
+      ctx.font = `600 ${HeatmapRender.fontPx(font, scale)} sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       const chipWidth: number = ctx.measureText(label).width + pad * 2;
@@ -571,6 +595,7 @@ export class HeatmapRender {
     range: HeatmapRange,
     geometry: HeatmapGeometry,
     asPercentage: boolean,
+    scale: number,
   ): void {
     const x: number = geometry.margin + geometry.w + geometry.margin;
     const y: number = geometry.margin;
@@ -589,7 +614,7 @@ export class HeatmapRender {
 
     const ticks: number = 5;
     ctx.fillStyle = '#14181f';
-    ctx.font = `${fontPx}px sans-serif`;
+    ctx.font = `${HeatmapRender.fontPx(fontPx, scale)} sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     for (let i = 0; i <= ticks; i++) {
@@ -614,6 +639,7 @@ export class HeatmapRender {
     count: number,
     geometry: HeatmapGeometry,
     asPercentage: boolean,
+    scale: number,
   ): void {
     const fontPx: number = geometry.fontPx;
     const captionY: number = geometry.margin + geometry.h + geometry.captionH / 2 + geometry.margin / 2;
@@ -628,7 +654,7 @@ export class HeatmapRender {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#14181f';
-    ctx.font = `600 ${fontPx}px sans-serif`;
+    ctx.font = `600 ${HeatmapRender.fontPx(fontPx, scale)} sans-serif`;
     ctx.fillText(title, geometry.margin, captionY);
 
     let when: string = '';
@@ -642,7 +668,7 @@ export class HeatmapRender {
     const right: string = `${doc.floorplanImageName}   ${count} point${count === 1 ? '' : 's'}   ${when}`;
     ctx.textAlign = 'right';
     ctx.fillStyle = '#6b7280';
-    ctx.font = `${fontPx * 0.85}px sans-serif`;
+    ctx.font = `${HeatmapRender.fontPx(fontPx * 0.85, scale)} sans-serif`;
     ctx.fillText(right, geometry.margin + geometry.w, captionY);
   }
 }
