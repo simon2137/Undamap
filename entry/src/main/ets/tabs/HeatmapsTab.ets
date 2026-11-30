@@ -500,6 +500,30 @@ export struct HeatmapsTab {
    */
   @StorageLink('windowWidth') windowWidth: number = 1440;
   @StorageLink('rev') @Watch('onStoreChanged') rev: number = 0;
+  /**
+   * The three slider values, mirrored as `@State`.
+   *
+   * `AppStore.doc` is a plain static field, so writing it does not re-run
+   * `build()`: the thumb moved (the Slider animates itself) but the read-out
+   * beside the label kept the value the block had when it first appeared, and
+   * the "Back to automatic" link never came or went. A copy ArkUI can see is
+   * the only way the read-out follows the drag.
+   */
+  @State private textScale: number = -1;
+  @State private bgOpacity: number = -1;
+  @State private radiusPx: number = -1;
+  /**
+   * Whether the radius is still the automatic one.
+   *
+   * The "Back to automatic" link is shown from this, not from the document:
+   * a `@Builder` that reads `AppStore.doc` is not re-evaluated when the store
+   * changes, so the link stayed on screen after it had been clicked.
+   */
+  @State private radiusAuto: boolean = true;
+  /** the "Show readings at points" switch, mirrored for the same reason */
+  @State private showLabels: boolean = false;
+  /** true between the first `Moving` and the `End` of a slider drag */
+  private dragging: boolean = false;
 
   private renderSeq: number = 0;
   private scheduleTimer: number = -1;
@@ -507,12 +531,31 @@ export struct HeatmapsTab {
 
   aboutToAppear(): void {
     this.seedTextColour();
+    this.seedSliderValues();
     this.scheduleRender();
   }
 
   onStoreChanged(): void {
     this.seedTextColour();
+    this.seedSliderValues();
     this.scheduleRender();
+  }
+
+  /**
+   * Take the saved slider values, unless a drag is in flight — the drag owns
+   * them until it ends, and a revision landing mid-drag (the settings debounce
+   * writes one) would otherwise snap the thumb back under the finger.
+   */
+  private seedSliderValues(): void {
+    const doc: SurveyDocument | null = AppStore.doc;
+    if (doc === null || this.dragging) {
+      return;
+    }
+    this.textScale = doc.pointValueScale;
+    this.bgOpacity = doc.pointValueOpacity;
+    this.radiusPx = doc.radiusDivider !== null ? doc.radiusDivider : influenceRadius(doc).radius;
+    this.radiusAuto = doc.radiusDivider === null;
+    this.showLabels = doc.showPointValues;
   }
 
   /** Take the saved label colour, unless the picker is mid-drag on a new one. */
@@ -842,7 +885,11 @@ export struct HeatmapsTab {
     return savedScale(doc, key);
   }
 
+  /** The radius the slider shows: the drag's value, else the saved one. */
   private radiusValue(): number {
+    if (this.radiusPx >= 0) {
+      return this.radiusPx;
+    }
     const doc: SurveyDocument | null = this.doc();
     if (doc === null) {
       return 100;
@@ -851,13 +898,23 @@ export struct HeatmapsTab {
     return doc.radiusDivider !== null ? doc.radiusDivider : radius.radius;
   }
 
+  /**
+   * "180 px (auto)" while the radius is automatic, "570 px" once the slider
+   * has been touched. It reads the mirrored value, not the document, so it
+   * follows the thumb instead of lagging a store revision behind.
+   */
   private radiusReadout(): string {
     const doc: SurveyDocument | null = this.doc();
     if (doc === null) {
       return '';
     }
-    const radius = influenceRadius(doc);
-    return radius.automatic ? `${radius.radius} px (auto)` : `${Math.round(radius.radius)} px`;
+    if (this.radiusPx < 0) {
+      const radius = influenceRadius(doc);
+      return radius.automatic ? `${radius.radius} px (auto)` : `${Math.round(radius.radius)} px`;
+    }
+    return this.radiusAuto
+      ? `${Math.round(this.radiusPx)} px (auto)`
+      : `${Math.round(this.radiusPx)} px`;
   }
 
   build() {
@@ -1253,8 +1310,9 @@ export struct HeatmapsTab {
       SectionTitle({ title: t('Labels') })
       Row({ space: 10 }) {
         AppSwitch({
-          checked: this.doc() !== null ? (this.doc() as SurveyDocument).showPointValues : false,
+          checked: this.showLabels,
           onToggle: (value: boolean) => {
+            this.showLabels = value;
             AppStore.patchSettings({ showPointValues: value });
             AppStore.flushSettings();
             this.scheduleRender();
@@ -1272,30 +1330,45 @@ export struct HeatmapsTab {
         .margin({ top: 4 })
         .fontColor(palette().mutedForeground)
 
-      if (this.doc() !== null && (this.doc() as SurveyDocument).showPointValues) {
+      if (this.showLabels) {
         Column({ space: 12 }) {
           SliderRow({
             label: t('Text size'),
-            readout: `${this.doc() !== null ? (this.doc() as SurveyDocument).pointValueScale : 75}%`,
-            value: this.doc() !== null ? (this.doc() as SurveyDocument).pointValueScale : 75,
+            readout: `${Math.round(this.textScale >= 0 ? this.textScale : 75)}%`,
+            value: this.textScale >= 0 ? this.textScale : 75,
             min: 40,
             max: 160,
             step: 5,
-            onChange: (value: number) => {
-              AppStore.patchSettings({ pointValueScale: Math.round(value) });
-              this.scheduleRender();
+            onChange: (value: number, mode: SliderChangeMode) => {
+              // the read-out follows the finger; the map waits for the release,
+              // because re-rastering the plan per pixel of a drag is what made
+              // this slider feel stuck (HeatmapRender.prepare, not a cheap call)
+              this.textScale = Math.round(value);
+              this.dragging = true;
+              if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
+                this.dragging = false;
+                AppStore.patchSettings({ pointValueScale: this.textScale });
+                AppStore.flushSettings();
+                this.scheduleRender();
+              }
             },
           })
           SliderRow({
             label: t('Background opacity'),
-            readout: `${Math.round((this.doc() !== null ? (this.doc() as SurveyDocument).pointValueOpacity : 0.5) * 100)}%`,
-            value: this.doc() !== null ? (this.doc() as SurveyDocument).pointValueOpacity : 0.5,
+            readout: `${Math.round((this.bgOpacity >= 0 ? this.bgOpacity : 0.5) * 100)}%`,
+            value: this.bgOpacity >= 0 ? this.bgOpacity : 0.5,
             min: 0,
             max: 1,
             step: 0.05,
-            onChange: (value: number) => {
-              AppStore.patchSettings({ pointValueOpacity: Math.round(value * 100) / 100 });
-              this.scheduleRender();
+            onChange: (value: number, mode: SliderChangeMode) => {
+              this.bgOpacity = Math.round(value * 100) / 100;
+              this.dragging = true;
+              if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
+                this.dragging = false;
+                AppStore.patchSettings({ pointValueOpacity: this.bgOpacity });
+                AppStore.flushSettings();
+                this.scheduleRender();
+              }
             },
           })
           // The web's row is `<label>` + `<input type="color">` (h-9 w-12),
@@ -1449,18 +1522,29 @@ export struct HeatmapsTab {
         .blockBorderWidth(2)
         .blockSize({ width: 16, height: 16 })
         .onChange((value: number, mode: SliderChangeMode) => {
-          AppStore.patchSettings({ radiusDivider: Math.round(value) });
+          // Same split as the label sliders: the number under the thumb at
+          // once, the map on release. Re-rasterising on every step of the drag
+          // is why the radius felt dead - the render never caught up with the
+          // finger, so the picture looked unchanged.
+          this.radiusPx = Math.round(value);
+          this.radiusAuto = false;
+          this.dragging = true;
           if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
+            this.dragging = false;
+            AppStore.patchSettings({ radiusDivider: this.radiusPx });
             AppStore.flushSettings();
+            this.scheduleRender();
           }
-          this.scheduleRender();
         })
 
-      if (this.doc() !== null && (this.doc() as SurveyDocument).radiusDivider !== null) {
+      if (!this.radiusAuto) {
         Text(t('Back to automatic'))
           .fontSize(TEXT_XS)
           .fontColor(palette().brand)
           .onClick(() => {
+            const doc: SurveyDocument | null = this.doc();
+            this.radiusAuto = true;
+            this.radiusPx = doc === null ? -1 : influenceRadius(doc).radius;
             AppStore.patchSettings({ radiusDivider: null });
             AppStore.flushSettings();
             this.scheduleRender();

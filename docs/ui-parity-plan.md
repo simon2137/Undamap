@@ -1173,3 +1173,51 @@ if (this.selectedMetrics.indexOf('signalStrength') !== -1) {
 ### 18.5 测试数据的清理
 
 验证过程中把平板上的文字颜色改成了 `#4D78C2`、2in1 上的渐变第 0 段改成了黑色，都已改回默认（`#14181F` 与 `rgba(255, 0, 0, 0.6)`），两台模拟器的 `Demo_flat.png.json` 现在都是默认配色。
+
+## 19. 标注三个滑块：读数、卡顿、半径不重绘
+
+**问题**（用户反馈）：热力图页「文字大小」「背景不透明度」「半径」三个滑块都卡，拖动时右侧数字不变，尤其半径拖完热力图画面不变。
+
+三个症状其实是三个独立原因叠在一起。
+
+### 19.1 读数不跟随：`AppStore.doc` 不可观察
+
+三个滑块的 `value` / `readout` 都在 `build()` 里直接读 `this.doc()`，即 `AppStore.doc`。它是一个普通静态字段，写入不会让 ArkUI 重跑 `build()`：
+
+- 滑块拇指会动，因为那是 `Slider` 内部的动画；
+- 右侧的读数文本仍是这块 UI 第一次创建时的值 —— 实测把「文字大小」拖到 160，`uitest dumpLayout` 里 `Slider` 的 value 是 `160.000000`，紧邻的 `Text` 还是 `50%`。
+
+第 18 轮修文字颜色时遇到过同一个坑（`textColour`），这次给三个滑块各加一份 `@State` 镜像：`textScale`、`bgOpacity`、`radiusPx`，在 `aboutToAppear()` 与 `onStoreChanged()` 里由 `seedSliderValues()` 从文档取值；拖动时先写镜像（立刻重绘读数），松手才写文档。
+
+`seedSliderValues()` 在 `dragging` 为真时直接返回：设置写入有 400ms 防抖，落盘时会 `bump()` 一次；若此时手还在拖，用文档值回填会把拇指从手指下弹回去。
+
+### 19.2 卡顿与"半径不重绘"：每次 `onChange` 都重渲染
+
+`SliderRow` 的 `onChange` 原来只传 value，丢掉了 `SliderChangeMode`，调用方无法区分「拖动中」和「松手」。于是每移动一格都走 `patchSettings` + `scheduleRender()` → `renderNow()` → `HeatmapRender.prepare()`：
+
+- `prepare()` 会按平面图像素尺寸重新光栅化平面图、跑一次原生 `renderHeatmap`（逐像素 IDW）、PNG 编码、写文件；
+- 半径滑块 `step` 是 10、范围 10–800，一次拖动能触发几十次；
+- 每次渲染都比手指慢，渲染结果被下一次 `renderSeq` 丢弃，所以画面看起来"完全没变"，实际上一直在算。
+
+改法：
+
+- `SliderRow.onChange` 改为 `(value: number, mode: SliderChangeMode)`，把 mode 原样传出去（`Ui.ets`）；
+- 三个滑块都只在 `SliderChangeMode.End` / `Click` 时 `patchSettings` + `flushSettings()` + `scheduleRender()`；`Moving` 阶段只更新 `@State` 镜像，读数照样实时跟随，但不再重渲染；
+- 半径块同样加了 `radiusAuto`：拖过就不再显示 "(auto)"，"恢复自动"链接的显隐也读它。
+
+### 19.3 "恢复自动"点了不消失
+
+`radiusBlock()` 里的 `if (this.doc() !== null && doc.radiusDivider !== null)` 写在 `@Builder` 里。`@Builder` 不会因静态字段变化重新求值，所以点完链接、`radiusDivider` 已经是 `null`，链接仍在。改成读 `@State radiusAuto`，并在点击时同步置 `true`、把 `radiusPx` 换成自动值。
+
+「在测点显示读数」的开关与它下方的滑块区块同理：`checked` 和 `if (...)` 都改读 `@State showLabels`，`seedSliderValues()` 一并播种。
+
+### 19.4 验收
+
+- **2in1 模拟器 3120×2080**：「文字大小」从 160 拖到 40，读数逐步变为 `160%` → `40%`；「背景不透明度」95% → 50% → 95%；「半径」570 → 290 px 后热力图斑点明显收小（截图 `r290.jpeg`），"恢复自动"点击后链接消失、读数回到 `180 px (auto)`。
+- **平板模拟器 2880×1920**：三个滑块读数均跟随拖动（100% → 75%、40% → 55% → 50%、800 → 180 px），拖动结束后热力图按新半径重绘（截图 `pv.jpeg` 为 410 px 的效果），「恢复自动」同样即时生效。
+- 拖动过程中不再逐格重渲染，手感连续。
+- 构建 0 ArkTS:ERROR。
+
+### 19.5 测试数据的清理
+
+验证时把 2in1 的文字大小改成 40%、不透明度改成 50%、半径改成 290；平板改成 100%、55%、800。两台现在都已回到默认（`radiusDivider = null`、`pointValueScale = 75`、`pointValueOpacity = 0.5`、`showPointValues = true`、`pointValueColor = #14181F`）。

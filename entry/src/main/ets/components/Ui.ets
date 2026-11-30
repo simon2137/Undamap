@@ -810,7 +810,12 @@ export struct SliderRow {
   @Prop min: number = 0;
   @Prop max: number = 1;
   @Prop step: number = 0.05;
-  onChange: (value: number) => void = () => {};
+  /**
+   * The drag mode is passed on, because a slider that re-renders a map on
+   * every pixel of a drag is unusable: the caller can do the cheap part
+   * (the read-out) while `Moving` and the expensive part on `End`.
+   */
+  onChange: (value: number, mode: SliderChangeMode) => void = () => {};
 
   build() {
     Column({ space: 4 }) {
@@ -840,8 +845,8 @@ export struct SliderRow {
         .blockBorderColor(palette().brand)
         .blockBorderWidth(2)
         .blockSize({ width: 16, height: 16 })
-        .onChange((value: number) => {
-          this.onChange(value);
+        .onChange((value: number, mode: SliderChangeMode) => {
+          this.onChange(value, mode);
         })
     }
     .width('100%')
