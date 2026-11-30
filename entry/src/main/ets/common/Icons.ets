@@ -33,9 +33,15 @@ export const DOWNLOAD: string = 'M12 15V3 M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2
 export const UPLOAD: string = 'M12 3v12 M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 '
   + 'M17 8l-5-5-5 5';
 
-/** lucide's ImagePlus: "Upload an image" in the floor plan picker. */
+/**
+ * lucide's ImagePlus: "Upload an image" in the floor plan picker.
+ *
+ * The frame, the "+" and the mountain; the circle is the sun of the picture.
+ * The sun was missing here, which left the frame looking like an empty box.
+ */
 export const IMAGE_PLUS: string = 'M16 5h6 M19 2v6 M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2'
-  + 'V5a2 2 0 0 1 2-2h7.5 M21 15l-3.086-3.086a2 2 0 0 0-2.828 0L6 21';
+  + 'V5a2 2 0 0 1 2-2h7.5 M21 15l-3.086-3.086a2 2 0 0 0-2.828 0L6 21 '
+  + 'M9 11a2 2 0 1 1 0-4 2 2 0 0 1 0 4Z';
 
 /** lucide's Copy: the back sheet and the front sheet. */
 export const COPY: string = 'M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2 '
@@ -96,12 +102,18 @@ export const BOOK_OPEN: string = 'M12 5v16 '
   + 'a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2'
   + ' 5 5 0 0 1 4-2z';
 
-/** lucide's Sparkles, "What's new". */
+/**
+ * lucide's Sparkles, "What's new".
+ *
+ * The big four-point star, the small "+" at its top right, and the small dot
+ * at its bottom left. The dot was missing here, so the mark read as a lone
+ * star rather than the constellation the web app shows.
+ */
 export const SPARKLES: string = 'M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 '
   + '1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594'
   + 'l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594'
   + 'l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z '
-  + 'M20 2v4 M22 4h-4';
+  + 'M20 2v4 M22 4h-4 M4 22a2 2 0 1 1 0-4 2 2 0 0 1 0 4Z';
 
 /** lucide's CircleHelp: the help button in the bottom corner. */
 export const CIRCLE_HELP: string = 'M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20Z '
@@ -122,9 +134,21 @@ export const TRIANGLE_ALERT: string = 'm21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14'
 /** lucide's Check. */
 export const CHECK: string = 'M20 6 9 17l-5-5';
 
-/** lucide "pipette": the eyedropper the browser's colour picker shows. */
-export const PIPETTE: string = 'm2 22 1-1h3l9-9 M3 21v-3l9-9 '
-  + 'M15 6l3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z';
+/**
+ * lucide's Pipette: the eyedropper of the browser's colour picker.
+ *
+ * 1.63.0 draws the dropper as three strokes: a long diagonal shaft from the
+ * tip, a small tail at the tip's corner, and the collar + rubber bulb as one
+ * closed outline with 1-unit arcs. What was here before was the older
+ * drawing (two separate diagonal bars plus a 2.1-unit collar), which sits a
+ * little differently on the 24 grid, so it was replaced rather than patched.
+ */
+export const PIPETTE: string = 'm12 9-8.414 8.414A2 2 0 0 0 3 18.828v1.344'
+  + 'a2 2 0 0 1-.586 1.414A2 2 0 0 1 3.828 21h1.344'
+  + 'a2 2 0 0 0 1.414-.586L15 12 '
+  + 'M18 9 18.4 9.4a1 1 0 1 1-3 3l-3.8-3.8a1 1 0 1 1 3-3l.4.4 3.4-3.4'
+  + 'a1 1 0 1 1 3 3z '
+  + 'M2 22 2.414 21.586';
 
 /** lucide's X. */
 export const X: string = 'M18 6 6 18 M6 6l12 12';
@@ -149,9 +173,18 @@ export const LOADER_CIRCLE: string = 'M21 12a9 9 0 1 1-6.219-8.56';
 export const EXTERNAL_LINK: string = 'M15 3h6v6 M10 14 21 3 M18 13v6a2 2 0 0 1-2 2H5'
   + 'a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6';
 
-/** lucide's Router, an access point on the plan. */
-export const ROUTER: string = 'M20 12v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8 M4 6h16a2 2 0 0 1 2 2v2'
-  + 'a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M6 16h.01 M10 16h.01';
+/**
+ * lucide's Router, an access point on the plan.
+ *
+ * 1.63.0's router is a wide flat body along the bottom with two LED dots, a
+ * short antenna stub and two wifi arcs above it. What was here before was the
+ * older drawing — a tall box on legs — which is a different picture entirely,
+ * so this one had to be replaced rather than patched.
+ */
+export const ROUTER: string = 'M4 14L20 14A2 2 0 0 1 22 16L22 20A2 2 0 0 1 20 22'
+  + 'L4 22A2 2 0 0 1 2 20L2 16A2 2 0 0 1 4 14Z '
+  + 'M6.01 18H6 M10.01 18H10 M15 10v4 '
+  + 'M17.84 7.17a4 4 0 0 0-5.66 0 M20.66 4.34a8 8 0 0 0-11.31 0';
 
 /** lucide's FlaskConical, "Add sample points" (mock mode). */
 export const FLASK_CONICAL: string = 'M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6'
