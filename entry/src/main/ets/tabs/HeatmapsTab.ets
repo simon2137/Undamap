@@ -289,7 +289,9 @@ struct EmptyTile {
 /** One map tile: a Canvas at the plan's pixel size, scaled to the tile. */
 @Component
 struct HeatmapTileView {
-  @Prop item: MapRender = {
+  // Same reason as `asPercentage`: a re-rendered map arrives as a new `item`,
+  // and the canvas has to be told to draw it.
+  @Prop @Watch('onChanged') item: MapRender = {
     spec: { key: '', metric: '', property: '', title: '' },
     title: '',
     basePath: '',
@@ -300,7 +302,15 @@ struct HeatmapTileView {
     count: 0,
     error: '',
   };
-  @Prop asPercentage: boolean = true;
+  /**
+   * Percent or dBm for the signal legend.
+   *
+   * `@Watch` is what makes the switch work: `@Prop` alone re-runs `build()`,
+   * but a Canvas keeps the pixels it already has - `onReady` fires once - so
+   * the legend and the reading labels stayed in the old unit until something
+   * else happened to redraw them.
+   */
+  @Prop @Watch('onChanged') asPercentage: boolean = true;
   @Prop showControls: boolean = true;
   onEnlarge: () => void = () => {};
   @StorageLink('rev') @Watch('onChanged') rev: number = 0;
@@ -359,12 +369,37 @@ struct HeatmapTileView {
     }
   }
 
+  /**
+   * vp per floor-plan pixel: the tile's width over the composed image's width.
+   *
+   * The canvas and the base image have to agree on this, or the plan and its
+   * legend drift apart. `drawAll` already uses the same number.
+   */
+  private planScale(): number {
+    const geometry: HeatmapGeometry = this.item.geometry;
+    if (this.canvasW <= 0 || geometry.outW <= 0) {
+      return 0;
+    }
+    return this.canvasW / geometry.outW;
+  }
+
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       if (this.item.basePath !== '') {
+        // The raster is the floor plan plus its heat layer only - the legend
+        // and the caption are drawn on top by the canvas. It therefore has to
+        // sit exactly where the canvas draws the plan (`margin` in, at plan
+        // size), not stretched over the whole tile: filling the tile pushed
+        // the plan underneath the legend, so the colour bar overlapped the
+        // rooms instead of standing beside them as it does on the web
+        // (Heatmaps.tsx draws the legend at `margin + W + margin`).
         Image('file://' + this.item.basePath)
-          .width('100%')
-          .height('100%')
+          .position({
+            x: this.item.geometry.margin * this.planScale(),
+            y: this.item.geometry.margin * this.planScale(),
+          })
+          .width(this.item.geometry.w * this.planScale())
+          .height(this.item.geometry.h * this.planScale())
           .objectFit(ImageFit.Fill)
           .interpolation(ImageInterpolation.High)
       }

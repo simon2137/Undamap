@@ -979,3 +979,64 @@ Row({ space: 24 }) {
 - 修复前那块白色方块消失：侧栏区域自 `半径` 往下是连续的内容，底板不再出现无内容的空白带。
 - 地图瓦片（`Stack#heatmap-signalStrength`）宽高比、图例、放大/下载按钮位置、`?` 帮助气泡位置均未回归。
 - 构建 0 ArkTS:ERROR。
+
+## 16. 信号图例压在户型图上、单位切换不生效（已在 2in1 与平板验收）
+
+用户反馈两点（附 Windows 上游截图 `截图-20261130-124509-d469.png`，1166×833）：
+
+1. 上游把信号图例放在户型图**右侧**，本移植版却和图叠在一起；
+2. 侧栏"信号图例以百分比显示"勾选框点了没反应，图例和读数都不换成 dBm。
+
+### 16.1 上游的摆法
+
+`reference/upstream/src/components/Heatmaps.tsx` 的 `drawLegend` 把色带画在 `x = margin + W + margin`，也就是户型图右边缘再往右一个 `margin`，两者之间留白。实测用户截图（1166×833）：户型图内容到 x≈984，留白 x≈984–1008，色带 x1008–1035，瓦片白底延续到 x1144，页面底色 `#F6F7F8` 从 x1145 开始。即"图—留白—色带"三段式。
+
+### 16.2 原因一：底图被拉满整个瓦片
+
+瓦片是 `Stack(TopStart)`：底下是 `Image`（户型图 + 热力层，尺寸等于户型图像素），上面盖 `Canvas`（`drawAll` 把描边、读数、AP、图例、脚注一并合成，宽度是 `geometry.outW = w + 2*margin + legendWidth`）。
+
+原来底图写的是 `.width('100%').height('100%').objectFit(ImageFit.Fill)`，即把"只有户型图"的位图拉伸铺满整个瓦片——包括本该属于图例的那一列。于是户型图的像素一直铺到图例下面，色带落在房间上。
+
+### 16.3 原因二：Canvas 不会因为 `@Prop` 变化重绘
+
+`Canvas.onReady` 只触发一次，之后画布保留已有像素。`asPercentage` 只是 `@Prop`，改它只会重跑 `build()`，画布里的百分比和图例仍是旧单位，看起来就是"勾选框没生效"。
+
+### 16.4 修法
+
+底图按 `drawAll` 的同一套几何量定位，不再铺满：
+
+```ets
+// vp / 户型图像素；drawAll 里算的是同一个数
+private planScale(): number {
+  const geometry: HeatmapGeometry = this.item.geometry;
+  if (this.canvasW <= 0 || geometry.outW <= 0) {
+    return 0;
+  }
+  return this.canvasW / geometry.outW;
+}
+
+Image('file://' + this.item.basePath)
+  .position({
+    x: this.item.geometry.margin * this.planScale(),
+    y: this.item.geometry.margin * this.planScale(),
+  })
+  .width(this.item.geometry.w * this.planScale())
+  .height(this.item.geometry.h * this.planScale())
+  .objectFit(ImageFit.Fill)
+```
+
+让画布对属性变化有反应，靠 `@Watch`：
+
+```ets
+@Prop @Watch('onChanged') item: MapRender = { ... };
+@Prop @Watch('onChanged') asPercentage: boolean = true;
+```
+
+`onChanged()` 走原来的 `redraw()`，与 `@StorageLink('rev')` 同一条路径。`item` 也加上 `@Watch`，是因为重建后的地图是新对象，同样不会自己重绘。
+
+### 16.5 验收
+
+- **平板模拟器 2880×1920**：色带 x2559–2614，留白 x2521–2559，户型图内容止于 x≈2521（修复前户型图铺到 x≈2830，色带压在其上）。点侧栏勾选框 → 图例刻度变为 `-52 dBm … -100 dBm`、标题 `Signal strength (dBm)`、勾选框文案 `信号图例以 dBm 显示`；再点一次回到百分比。放大视图（`bindContentCover`，标题 `信号强度`）同样"图在左、图例在右、中间留白"。
+- **2in1 模拟器 3120×2080**：色带 x2506–2543，户型图内容止于 x2411（留白约 95px）；勾选框切换 → dBm 与百分比互相切换，读数标签同步。
+- 瓦片右上角的放大/下载按钮仍在图例左侧（`controlsInset()` 未改），未遮住 `100%`。
+- 构建 0 ArkTS:ERROR。
