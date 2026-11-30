@@ -1040,3 +1040,63 @@ Image('file://' + this.item.basePath)
 - **2in1 模拟器 3120×2080**：色带 x2506–2543，户型图内容止于 x2411（留白约 95px）；勾选框切换 → dBm 与百分比互相切换，读数标签同步。
 - 瓦片右上角的放大/下载按钮仍在图例左侧（`controlsInset()` 未改），未遮住 `100%`。
 - 构建 0 ArkTS:ERROR。
+
+## 17. 信号图例的单位开关用错了控件（已验收）
+
+上一轮修好"切换不生效"之后，用户指出控件本身也不对：上游那一行是开关（Switch），不是复选框。
+
+### 17.1 上游
+
+`reference/upstream/src/components/Heatmaps.tsx:769-777`：
+
+```tsx
+<label className="flex items-center gap-2.5 text-sm">
+  <Switch
+    id="signal-strength-percentage"
+    checked={asPercentage}
+    onCheckedChange={setAsPercentage}
+  />
+  Signal legend in {asPercentage ? "percent" : "dBm"}
+</label>
+```
+
+`Switch` 来自 shadcn（`ui/switch.tsx`）：`h-6 w-11 rounded-full border-2 border-transparent`，拇指 `h-5 w-5 rounded-full bg-white`，选中 `translate-x-5`；容器 `gap-2.5`（10px）。
+
+### 17.2 我们的问题
+
+这一行写的是 `AppCheckbox`（16×16 的方框），其余同类行（Show 列表、列菜单）才用复选框。项目里本来就有与上游同构的 `AppSwitch`，只是这里没用。
+
+### 17.3 修法
+
+`HeatmapsTab.ets` 的图例行改用 `AppSwitch`，并去掉不再使用的 `AppCheckbox` 导入：
+
+```ets
+if (this.selectedMetrics.indexOf('signalStrength') !== -1) {
+  Row({ space: 10 }) {          // 上游 gap-2.5 = 10px
+    AppSwitch({
+      checked: this.asPercentage,
+      onToggle: (value: boolean) => {
+        this.asPercentage = value;
+        this.scheduleRender();
+      },
+    })
+    Text(this.asPercentage ? t('Signal legend in percent') : t('Signal legend in dBm'))
+      .fontSize(TEXT_SM)
+      .fontColor(palette().foreground)
+      // 上游用 <label> 包住开关和文字，点文字同样切换
+      .onClick(() => {
+        this.asPercentage = !this.asPercentage;
+        this.scheduleRender();
+      })
+  }
+  .width('100%')
+}
+```
+
+顺带修正 `AppSwitch` 的拇指行程：上游 `border-2 border-transparent` + `border-box`，44×24 的轨道里实际可见 40×20，拇指两端各留 2px。原来写的是 `21 / 1`，与上游差 1vp，改成 `22 / 2`。
+
+### 17.4 验收
+
+- **平板模拟器 2880×1920**：图例行 `[48,1548][560,1596]`，开关 44×24 胶囊形、开启为品牌紫、拇指靠右留 2px 边；文字 `信号图例以百分比显示` 起于 x156（gap 10vp）。点开关 → 图例刻度 `-52 dBm … -100 dBm`、标题 `Signal strength (dBm)`、文字变 `信号图例以 dBm 显示`、开关变灰拇指靠左；点文字同样切换；再点回百分比。
+- **2in1 模拟器 3120×2080**：同上，开关在 `[723,1523]` 附近，dBm 与百分比互相切换，读数标签与图例同步。
+- 构建 0 ArkTS:ERROR。

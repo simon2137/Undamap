@@ -22,7 +22,6 @@ import {
 import { HeatmapGeometry, HeatmapRender, HeatmapSpec, MapRender } from '../heatmap/HeatmapRender';
 import {
   AppButton,
-  AppCheckbox,
   AppIcon,
   AppSwitch,
   CheckboxRow,
@@ -892,8 +891,10 @@ export struct HeatmapsTab {
             this.labelsBlock()
             this.radiusBlock()
             if (this.selectedMetrics.indexOf('signalStrength') !== -1) {
+              // The web row is a `<label>` wrapping the shadcn `Switch`
+              // (`h-6 w-11`, gap-2.5), not a checkbox: Heatmaps.tsx:771.
               Row({ space: 10 }) {
-                AppCheckbox({
+                AppSwitch({
                   checked: this.asPercentage,
                   onToggle: (value: boolean) => {
                     this.asPercentage = value;
@@ -903,6 +904,12 @@ export struct HeatmapsTab {
                 Text(this.asPercentage ? t('Signal legend in percent') : t('Signal legend in dBm'))
                   .fontSize(TEXT_SM)
                   .fontColor(palette().foreground)
+                  // the web wraps switch and text in one <label>, so the
+                  // words toggle it too
+                  .onClick(() => {
+                    this.asPercentage = !this.asPercentage;
+                    this.scheduleRender();
+                  })
               }
               .width('100%')
             }

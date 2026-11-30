@@ -317,7 +317,10 @@ export struct AppSwitch {
         .height(20)
         .fill('#FFFFFF')
         .shadow({ radius: 2, color: '#26000000', offsetY: 1 })
-        .margin({ left: this.checked ? 21 : 1 })
+        // The web switch is `h-6 w-11` with `border-2 border-transparent`
+        // (box-sizing: border-box), so the 20px thumb travels inside a 40px
+        // box: 2px of track visible at either end.
+        .margin({ left: this.checked ? 22 : 2 })
     }
     .width(44)
     .height(24)
