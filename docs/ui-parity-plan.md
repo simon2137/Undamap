@@ -1513,3 +1513,67 @@ setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &bufSize, ...);
 ### 23.6 测试数据清理
 
 实机测量产生的 Point_42/43/44 已从 `Demo_flat.png.json` 中删除，`nextPointNum` 复位为 42，测点数回到 18，应用重启后读取正常。
+
+## 24. 平面图测点的百分比标签太小（2026-12-01）
+
+### 24.1 问题
+
+平面图上每个测点下方的百分比（`80%`、`100%`）比上游明显小一号，看起来像脚注。
+
+### 24.2 度量对比
+
+对上游截图与模拟器截图逐像素测量，比较标签墨迹高度与它所属圆点的直径：
+
+| | 圆点直径 | 标签墨迹高 | 墨迹 / 直径 |
+|---|---|---|---|
+| 上游（3840×2053 截图） | 30 px | 18 px | **0.60** |
+| 本移植（修复前） | 35 px | 9 px | **0.26** |
+
+上游两者始终成比例，本移植则脱钩。
+
+### 24.3 根因
+
+`ctx.font` 的单位是**设备像素**，而 `ctx.scale()` 从不缩放字体；同时 `ctx.font` 只接受整数 px，带小数的写法会被静默丢弃并回落到默认值。原代码把「图纸像素」的数值直接写进 `ctx.font`：
+
+```ts
+const font: number = this.markerFont();   // 15.26，图纸像素
+ctx.font = `600 ${font}px sans-serif`;    // 小数 → 被丢弃 → 回落到 10px 左右
+```
+
+用探针实测（identity transform 下按 11/21/42/84 px 各画一次同一字符串）：84 px 的字号画出 63 px 墨迹，即 0.75 em，是正常无衬线字体的度量，证明 `ctx.font` 的 px 就是设备像素，与 `scale` 无关。
+
+上游 web 版不受影响，因为它把标签画在 `dpr * scale` 的变换里，浏览器又接受小数 px。
+
+### 24.4 修法
+
+标签字号改为由**圆点半径**推导，再显式换算到设备像素，与 `HeatmapRender` 里 caption / legend 的做法一致：
+
+```ts
+private labelPlan(): number {          // 图纸单位
+  return this.markerRadius() * LABEL_EM_PER_RADIUS;
+}
+private canvasRatio(): number {        // 一个图纸像素占几个设备像素
+  return this.viewTransform().scale * vpRatio();
+}
+private labelFont(): string {          // ctx.font 要的设备像素，取整
+  const device: number = Math.round(this.labelPlan() * this.canvasRatio());
+  return `${device > 1 ? device : 1}px`;
+}
+```
+
+`measureText()` 的返回值同样是设备像素，所以圆角背景的宽度要除以 `canvasRatio()` 才能与图纸坐标系对齐——否则胶囊会被拉宽。
+
+`LABEL_EM_PER_RADIUS = 2.5` 是**实测标定**出来的，不是照抄上游的 1.5：上游的 1.5 是「设备像素 / 设备像素」，而这里的半径是图纸单位，中间还差一个 `scale × density`（本机实测 1.11）。
+
+### 24.5 验收
+
+| | 圆点直径 | 标签墨迹高 | 墨迹 / 直径 |
+|---|---|---|---|
+| 上游 | 30 px | 18 px | 0.60 |
+| 本移植（修复后） | 31 px | 19 px | **0.61** |
+
+相差不到 1 px。与上游截图并排对比，`80%` / `100%` 的字重、字号、与圆点的间距一致。
+
+### 24.6 一个教训
+
+小字号（9–13 px）用 JPEG 截图加阈值测量，误差可达 ±2 px，占真实值的 20%，据此调参会来回震荡。正确做法是先用**大字号探针**标定出画布的真实单位（本次用 84 px），再据标定值换算，最后用小字号复核。中间我曾按「上游 em/R = 1.6」直接推导，得到 0.42 倍，仍偏小；标定后取 2.5 才一次到位。
