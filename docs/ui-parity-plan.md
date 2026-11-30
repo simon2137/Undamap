@@ -885,3 +885,35 @@ private static fontPx(size: number, scale: number): string {
 | 2in1 模拟器 3120×2080 修复后 | 1328 px | 21 px | **0.0158** |
 
 测点读数胶囊（`80%`、`65%` 等）同比例放大，与上游胶囊内字高/条高一致；标题 `Signal strength (%)` 与右下信息行（`Demo flat.png  18 points  10/25/2026`）未回归。平板与 2in1 均为 0 ArkTS:ERROR。
+
+---
+
+## 14. 测点页"列"下拉菜单未翻译（已验收）
+
+### 14.1 现象
+
+用户截图指出：测点页右上角的"列"按钮弹出后，里面的筛选项（`Point`、`Name`、`Used`、`Signal %`、`Signal dBm`、`Noise dBm`、`SNR dB`、`Band`、`Channel`、`Access point`、`Network`、`Download Mbps`…）全是英文，而同一页的表头那一行是中文的。
+
+### 14.2 根因：菜单漏了一次 `t()`
+
+列定义在 `PointsTab.allColumns()` 里，`header` 存的是英文原文（这是字典键，也是英文界面要显示的文案）。表头单元格写的是 `Text(t(column.header))`，翻译正常；弹出菜单写的是 `label: column.header`，**少了 `t()`**，所以直接显示英文键。字典里 22 个键其实都齐（`I18n.ets` 里 `Signal dBm` → `信号 dBm`、`Noise dBm` → `噪声 dBm`、`Access point` → `接入点` 等），纯粹是这一处调用点漏了。
+
+### 14.3 修法
+
+```ets
+CheckboxRow({
+  // the same word the header row shows, not the column's raw id
+  label: t(column.header),
+  ...
+})
+```
+
+`PointsTab.ets` 里现在只剩两处引用 `column.header`，且都在 `t()` 里（`t(column.header)`），不会再有第三处漏网。
+
+### 14.4 验收
+
+- **简体中文**：菜单逐项为 测点 / 名称 / 启用 / 信号 % / 信号 dBm / 噪声 dBm / 信噪比 dB / 频段 / 信道 / 接入点 / 网络 / 下载 Mbps / 上传 Mbps / UDP 下载 Mbps / UDP 上传 Mbps / 安全类型 / 发送速率 / Wi-Fi 标准 / 带宽 MHz / X / Y / 测量时间。
+- **English**：切到 English 后逐项回到上游原文（`Point`、`Name`、`Used`、`Signal %`、`Signal dBm`、`Noise dBm`、`SNR dB`、`Band`、`Channel`、`Access point`、`Network`、`Download Mbps` …），与上游逐字一致。
+- 两种语言下页面的 `devecocli ui layout` 全量文本里，英文界面无任何中文字符、中文界面无任何未翻译的英文文案（数据本身如 `Point_1`、`9E-05-D6-96-E8-30`、`Demo flat.png`、频段值 `5 GHz` 除外）。
+- `X` / `Y` 两列在两语言下都保持 `X` / `Y`：它们本来就是坐标符号，不是词。
+- 构建 0 ArkTS:ERROR。

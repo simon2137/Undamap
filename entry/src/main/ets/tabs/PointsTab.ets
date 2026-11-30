@@ -1060,7 +1060,8 @@ export struct PointsTab {
       Column({ space: 2 }) {
         ForEach(this.menuColumns(), (column: PointsColumn) => {
           CheckboxRow({
-            label: column.header,
+            // the same word the header row shows, not the column's raw id
+            label: t(column.header),
             checked: this.hiddenColumns.indexOf(column.id) === -1,
             onToggle: (visible: boolean) => {
               this.setColumnVisible(column.id, visible);
