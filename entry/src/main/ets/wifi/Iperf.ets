@@ -109,7 +109,11 @@ export function nativeConfig(config: IperfConfig): IperfNativeConfig {
     serverPort: config.port,
     duration: Math.max(1, Math.round(config.duration)),
     numStreams: 1,
-    bufferLen: 1450,
+    // 0 means "not given": the native client then picks iperf3's own default
+    // for the protocol (128 KB writes for TCP, a 1460-byte datagram for UDP).
+    // A single value here cannot serve both - 128 KB is larger than any UDP
+    // datagram, and a 1450-byte TCP write wastes most of the window.
+    bufferLen: 0,
     omitSeconds: 0,
     reverse: config.reverse,
     useUdp: config.udp,

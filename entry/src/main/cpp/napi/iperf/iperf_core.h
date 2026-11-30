@@ -15,8 +15,8 @@ struct TestConfig {
     uint16_t serverPort = 5201;
     int duration = 10;
     int numStreams = 1;
-    int bufferLen = 1450;
-    int omitSeconds = 1;
+    int bufferLen = 128000;
+    int omitSeconds = 0;
     bool reverse = false;
     bool useUdp = false;
     int udpBandwidth = 100; // Mbps
@@ -50,6 +50,31 @@ enum class TestState {
     ERROR
 };
 
+/**
+ * A client for the iperf3 control protocol.
+ *
+ * The protocol is not documented in the source tree; it was recovered from a
+ * real iperf3 3.1.3 talking to the same server and is reproduced here exactly:
+ *
+ *   control: "host.sec.usec.rand\0"  (COOKIE_SIZE bytes, fixed length read!)
+ *             <- 0x09 PARAM_EXCHANGE
+ *            uint32 BE length + JSON parameters
+ *             <- 0x0a CREATE_STREAMS
+ *   data   : same greeting on every stream connection, then bulk bytes
+ *             (a TCP server sends nothing back; a reverse test sends data)
+ *   control: 0x04 TEST_END
+ *             <- 0x01, 0x02, 0x0d EXCHANGE_RESULTS
+ *            uint32 BE length + JSON client results
+ *             <- uint32 BE length + JSON server results
+ *             <- 0x0e DISPLAY_RESULTS
+ *            0x10 IPERF_DONE
+ *
+ * A UDP test has no data TCP connection at all: the datagrams go straight to
+ * the server port after a 4-byte handshake (0x15cd5b07 out, "6789" back), and
+ * each datagram starts with a 12-byte header of seconds, microseconds and a
+ * sequence number. The server reports jitter in seconds and lost datagrams as
+ * "errors" in its result JSON.
+ */
 class IperfCore {
 public:
     IperfCore();
