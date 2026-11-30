@@ -1100,3 +1100,76 @@ if (this.selectedMetrics.indexOf('signalStrength') !== -1) {
 - **平板模拟器 2880×1920**：图例行 `[48,1548][560,1596]`，开关 44×24 胶囊形、开启为品牌紫、拇指靠右留 2px 边；文字 `信号图例以百分比显示` 起于 x156（gap 10vp）。点开关 → 图例刻度 `-52 dBm … -100 dBm`、标题 `Signal strength (dBm)`、文字变 `信号图例以 dBm 显示`、开关变灰拇指靠左；点文字同样切换；再点回百分比。
 - **2in1 模拟器 3120×2080**：同上，开关在 `[723,1523]` 附近，dBm 与百分比互相切换，读数标签与图例同步。
 - 构建 0 ArkTS:ERROR。
+
+## 18. 颜色设置要点击后打开调色盘（已在 2in1 与平板验收）
+
+用户指出：热力图页"颜色与不透明度"和"文字颜色"两处都应当是点击后弹出调色盘，且调色盘的样式要和上游一致。
+
+### 18.1 上游
+
+两处都用原生 `<input type="color">`，样式相同：
+
+- `reference/upstream/src/components/ReadingLabelSettings.tsx:106-113`（文字颜色）
+- `reference/upstream/src/components/GradientEditor.tsx:102-109`（渐变色标）
+
+```tsx
+<input
+  type="color"
+  aria-label="Stop colour"
+  value={hex}
+  onChange={(e) => replaceStop(pos, pos, hexToRgba(e.target.value, a))}
+  className="h-9 w-12 cursor-pointer rounded-md border bg-surface p-1"
+/>
+```
+
+即 48×36 的色块，4px 内边距、6px 圆角、1px 边框；点它由浏览器弹出系统调色盘（SV 方块 + 吸管 + 当前色 + 色相条 + R/G/B 通道框 + 格式下拉）。旁边**没有**十六进制输入框。
+
+### 18.2 我们的问题
+
+- 文字颜色行是"小圆点 + 十六进制 TextInput"，要手打 `#RRGGBB` 再回车才生效；
+- 渐变色标行是"色块 + 十六进制 TextInput"，同上；
+- 两处都没有调色盘，与上游交互不同。
+
+另外发现三处连带缺陷：
+
+1. 渐变的"位置/不透明度"输入框用了 `InputType.Number`，会把小数点过滤掉，`0.37` 只能打成 `037`。改用 `InputType.NUMBER_DECIMAL`。
+2. `AppStore.doc` 是普通静态字段，ArkUI 观察不到：改色后热力图重绘了（那是命令式 canvas 调用），但色块本身仍显示打开时的旧颜色。`GradientEditor` 增加 `@State stops` 与 `commit()`，`HeatmapsTab` 增加 `@State textColour` 与 `seedTextColour()`，让 UI 有自己看得见的状态。
+3. `ForEach` 的 key 只用了 `stop.position`，颜色变了但 key 没变，行组件被复用不重绘。改成 `${position}|${colour}|${opacity}`。
+
+### 18.3 修法
+
+新增 `entry/src/main/ets/components/ColorPicker.ets`，导出两样东西：
+
+- `ColorField`：48×36 的色块（4px 内边距、6px 圆角、1px 边框），点击用 `bindPopup` 在下方弹出面板；
+- `ColorPickerPanel`：照抄浏览器调色盘的结构与尺寸。
+
+面板尺寸按上游截图逐像素量出来（`截图-20261130-170420-fea3.png` 与 `截图-20261130-170444-44b3.png`）：
+
+| 部位 | 尺寸 |
+|---|---|
+| 卡片宽 | 233 |
+| SV 方块 | 233×138，与卡片上/左/右**齐边**，无外边距 |
+| 方块下方内边距 | 11 |
+| 色相条 | 12 高 |
+| 当前色圆点 | 30 直径 |
+| 吸管图标 | 16 |
+| 吸管/圆点/色相条间距 | 15 |
+| 通道输入框 | 每个约 52 宽 |
+| 格式下拉图标 | 16 |
+
+色相条方向按上游实测：左端红 → 品红 → 蓝 → 青 → 绿 → 黄 → 右端红，即色相从左到右**递减** 360→0；`hueX()` 因此用 `(360 - hue) / 360`，红色（hue 0/360）落在左端。
+
+滑块是个白色描边的圆环，中心透出色条颜色。上游靠 `box-shadow` 让环在白色卡片上也看得见；ArkUI 的 `shadow()` 在这里会画成一个不透明方块，改为在环后面垫一个 1px 的 `#33000000` 细圆替代。
+
+`GradientEditor.ets` 的色标行改成上游的 `grid-cols-[5.5rem_3rem_5rem_1fr_2rem] gap-2`，即位置 88、颜色 48、不透明度 80、句子占剩余、删除 32，间距 8；`HeatmapsTab.ets` 的文字颜色行改成"标签 + `ColorField`"。
+
+### 18.4 验收
+
+- **2in1 模拟器 3120×2080**：点渐变色标的色块 → 弹出面板，SV 方块与卡片齐边（233×138）、红色拇指在右上角、吸管/红点/色相条一行、R/G/B 三个框显示 `255 / 0 / 0`，格式下拉可切到十六进制输入框。拖色相条，色条方向为红→品红→蓝→青→绿→黄→红，R/G/B 与色块同步；拖 SV 方块同理。改色后色标行的色块立刻变色，热力图同步重绘，`Demo_flat.png.json` 的 `gradient` 写入新值。
+- **2in1 模拟器**：文字颜色行点色块 → 同样面板；选色后热力图的测点数值标签变色并落盘（`pointValueColor`）。
+- **平板模拟器 2880×1920**：同上，两处调色盘均可打开、拖拽、保存；"恢复默认"按钮把渐变还原成默认六段。
+- 构建 0 ArkTS:ERROR。
+
+### 18.5 测试数据的清理
+
+验证过程中把平板上的文字颜色改成了 `#4D78C2`、2in1 上的渐变第 0 段改成了黑色，都已改回默认（`#14181F` 与 `rgba(255, 0, 0, 0.6)`），两台模拟器的 `Demo_flat.png.json` 现在都是默认配色。

@@ -17,11 +17,22 @@ import { percentageToRssi } from '../model/Format';
 import { RADIUS_MD, RADIUS_SM } from '../common/Theme';
 import { PLUS, ROTATE_CCW, X } from '../common/Icons';
 import { AppButton, IconButton, palette, TEXT_XS, hexToRgba } from '../components/Ui';
+import { ColorField } from '../components/ColorPicker';
 import { fill, t } from '../common/I18n';
 
 /** How finely the preview strip is sampled. */
 const STRIP_SAMPLES: number = 120;
-const MONO_FONT: string = 'monospace';
+
+/**
+ * The stop row's columns, in vp. The web lays each row out as
+ * `grid-cols-[5.5rem_3rem_5rem_1fr_2rem] gap-2` - position, colour, opacity,
+ * the sentence, the remove button - so these are 88, 48, 80 and 32 with 8
+ * between them.
+ */
+const COL_POSITION: number = 88;
+const COL_COLOUR: number = 48;
+const COL_OPACITY: number = 80;
+const COL_REMOVE: number = 32;
 
 interface Rgba {
   r: number;
@@ -94,15 +105,6 @@ function rgbaToHex(colour: Rgba): string {
   return `#${byteHex(colour.r)}${byteHex(colour.g)}${byteHex(colour.b)}`;
 }
 
-/** "#RRGGBB" for a typed "#RRGGBB" / "RRGGBB", or "" when it isn't one. */
-function normalizeHex(text: string): string {
-  const body: string = text.trim().startsWith('#') ? text.trim().substring(1) : text.trim();
-  if (!/^[0-9a-fA-F]{6}$/.test(body)) {
-    return '';
-  }
-  return `#${body.toUpperCase()}`;
-}
-
 function blend(left: Rgba, right: Rgba, t: number): string {
   const mixed: Rgba = {
     r: clampByte(left.r + (right.r - left.r) * t),
@@ -166,6 +168,21 @@ export struct GradientEditor {
   @Prop gradient: Record<string, string> = {};
   onChange: (gradient: Record<string, string>) => void = () => {};
 
+  /**
+   * The stops as this editor shows them.
+   *
+   * `gradient` arrives from `AppStore.doc`, a plain static field, so writing it
+   * does not re-run the parent's `build()` and the `@Prop` keeps whatever it
+   * was given when the dialog opened: the map redrew (that is an imperative
+   * canvas call) while the stop swatches stayed on the old colours. Keeping the
+   * rows in `@State` here makes every edit show up at once.
+   */
+  @State private stops: GradientStop[] = [];
+
+  aboutToAppear(): void {
+    this.stops = sortedStops(this.gradient);
+  }
+
   build() {
     Column({ space: 12 }) {
       // the preview strip: one cell per sample, the whole width
@@ -198,30 +215,32 @@ export struct GradientEditor {
       .width('100%')
       .justifyContent(FlexAlign.SpaceBetween)
 
+      // the web's `grid-cols-[5.5rem_3rem_5rem_1fr_2rem] gap-2`: 88, 48, 80,
+      // the sentence, 32 for the remove button
       Row({ space: 8 }) {
         Text(t('Position'))
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
-          .width(80)
+          .width(COL_POSITION)
         Text(t('Colour'))
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
-          .width(140)
+          .width(COL_COLOUR)
         Text(t('Opacity'))
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
-          .width(64)
+          .width(COL_OPACITY)
       }
       .width('100%')
 
       Column({ space: 8 }) {
-        ForEach(sortedStops(this.gradient), (stop: GradientStop, index: number) => {
+        ForEach(this.stops, (stop: GradientStop, index: number) => {
           GradientStopRow({
             stopPosition: stop.position,
             stopColour: stop.colour,
             stopHex: stop.hex,
             stopOpacity: stop.opacity,
-            canRemove: this.stopCount() > 2,
+            canRemove: this.stops.length > 2,
             onPosition: (value: number) => {
               this.replaceStop(stop.position, value, stop.colour);
             },
@@ -235,7 +254,7 @@ export struct GradientEditor {
               this.removeStop(stop.position);
             },
           })
-        }, (stop: GradientStop, index: number) => `${stop.position}`)
+        }, (stop: GradientStop, index: number) => `${stop.position}|${stop.colour}|${stop.opacity}`)
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
@@ -268,13 +287,9 @@ export struct GradientEditor {
     .alignItems(HorizontalAlign.Start)
   }
 
-  private stopCount(): number {
-    return sortedStops(this.gradient).length;
-  }
-
   /** One colour per sample of the preview strip. */
   private stripColours(): string[] {
-    const stops: GradientStop[] = sortedStops(this.gradient);
+    const stops: GradientStop[] = this.stops;
     const out: string[] = [];
     if (stops.length === 0) {
       return out;
@@ -291,31 +306,31 @@ export struct GradientEditor {
    */
   private replaceStop(from: number, to: number, colour: string): void {
     const next: Record<string, string> = {};
-    for (const stop of sortedStops(this.gradient)) {
+    for (const stop of this.stops) {
       if (stop.position !== from) {
         next[String(stop.position)] = stop.colour;
       }
     }
     next[String(to)] = colour;
-    this.onChange(next);
+    this.commit(next);
   }
 
   private removeStop(position: number): void {
-    if (sortedStops(this.gradient).length <= 2) {
+    if (this.stops.length <= 2) {
       return;
     }
     const next: Record<string, string> = {};
-    for (const stop of sortedStops(this.gradient)) {
+    for (const stop of this.stops) {
       if (stop.position !== position) {
         next[String(stop.position)] = stop.colour;
       }
     }
-    this.onChange(next);
+    this.commit(next);
   }
 
   /** Halfway into the widest gap, rounded to two decimals. */
   private addStop(): void {
-    const stops: GradientStop[] = sortedStops(this.gradient);
+    const stops: GradientStop[] = this.stops;
     let bestGap: number = 0;
     let at: number = 0.5;
     for (let i = 0; i < stops.length - 1; i++) {
@@ -330,16 +345,25 @@ export struct GradientEditor {
       next[String(stop.position)] = stop.colour;
     }
     next[String(at)] = 'rgba(128, 128, 128, 0.6)';
-    this.onChange(next);
+    this.commit(next);
   }
 
   private resetToDefault(): void {
-    const fresh: Record<string, string> = defaultGradient();
-    this.onChange(fresh);
+    this.commit(defaultGradient());
+  }
+
+  /** Re-read our own rows from a new gradient, then tell the page. */
+  private commit(gradient: Record<string, string>): void {
+    this.stops = sortedStops(gradient);
+    this.onChange(gradient);
   }
 }
 
-/** One stop: its position, colour, opacity, sentence and remove button. */
+/**
+ * One stop: its position, colour, opacity, the "NN% signal, about XX dBm"
+ * sentence and the remove button, on one row the way the web's
+ * `grid-cols-[5.5rem_3rem_5rem_1fr_2rem]` lays them out.
+ */
 @Component
 struct GradientStopRow {
   @Prop stopPosition: number = 0;
@@ -354,117 +378,77 @@ struct GradientStopRow {
   onRemove: () => void = () => {};
 
   @State private positionDraft: string = '';
-  @State private hexDraft: string = '';
   @State private opacityDraft: string = '';
 
   aboutToAppear(): void {
     this.positionDraft = formatStop(this.stopPosition);
-    this.hexDraft = this.stopHex;
     this.opacityDraft = formatStop(this.stopOpacity);
   }
 
   build() {
-    Column({ space: 4 }) {
-      Row({ space: 8 }) {
-        TextInput({ text: this.positionDraft })
-          .type(InputType.Number)
-          .height(32)
-          .width(80)
-          .fontSize(TEXT_XS)
-          .fontColor(palette().foreground)
-          .backgroundColor(palette().surface)
-          .borderRadius(RADIUS_SM)
-          .borderWidth(1)
-          .borderColor(palette().input)
-          .padding({ left: 8, right: 8 })
-          .onChange((value: string) => {
-            this.positionDraft = value;
-            const parsed: number = parseFloat(value);
-            if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
-              return;
-            }
-            if (Math.abs(parsed - this.stopPosition) < 0.0001) {
-              return;
-            }
-            this.onPosition(parsed);
-          })
-          .onBlur(() => {
-            this.positionDraft = formatStop(this.stopPosition);
-          })
-
-        Column()
-          .width(36)
-          .height(32)
-          .backgroundColor(this.stopHex)
-          .borderRadius(RADIUS_SM)
-          .borderWidth(1)
-          .borderColor(palette().input)
-
-        TextInput({ text: this.hexDraft })
-          .height(32)
-          .width(96)
-          .fontSize(TEXT_XS)
-          .fontFamily(MONO_FONT)
-          .fontColor(palette().foreground)
-          .backgroundColor(palette().surface)
-          .borderRadius(RADIUS_SM)
-          .borderWidth(1)
-          .borderColor(palette().input)
-          .padding({ left: 8, right: 8 })
-          .onChange((value: string) => {
-            this.hexDraft = value;
-            const hex: string = normalizeHex(value);
-            if (hex === '') {
-              return;
-            }
-            if (hex === this.stopHex) {
-              return;
-            }
-            this.onColour(hex);
-          })
-          .onBlur(() => {
-            this.hexDraft = this.stopHex;
-          })
-
-        TextInput({ text: this.opacityDraft })
-          .type(InputType.Number)
-          .height(32)
-          .width(64)
-          .fontSize(TEXT_XS)
-          .fontColor(palette().foreground)
-          .backgroundColor(palette().surface)
-          .borderRadius(RADIUS_SM)
-          .borderWidth(1)
-          .borderColor(palette().input)
-          .padding({ left: 8, right: 8 })
-          .onChange((value: string) => {
-            this.opacityDraft = value;
-            const parsed: number = parseFloat(value);
-            if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
-              return;
-            }
-            if (Math.abs(parsed - this.stopOpacity) < 0.0001) {
-              return;
-            }
-            this.onOpacity(parsed);
-          })
-          .onBlur(() => {
-            this.opacityDraft = formatStop(this.stopOpacity);
-          })
-
-        IconButton({
-          path: X,
-          buttonSize: 32,
-          iconSize: 16,
-          color: palette().mutedForeground,
-          disabled: !this.canRemove,
-          onTap: () => {
-            this.onRemove();
-          },
+    Row({ space: 8 }) {
+      TextInput({ text: this.positionDraft })
+        .type(InputType.NUMBER_DECIMAL)
+        .height(36)
+        .width(COL_POSITION)
+        .fontSize(TEXT_XS)
+        .fontColor(palette().foreground)
+        .backgroundColor(palette().surface)
+        .borderRadius(RADIUS_SM)
+        .borderWidth(1)
+        .borderColor(palette().input)
+        .padding({ left: 8, right: 8 })
+        .onChange((value: string) => {
+          this.positionDraft = value;
+          const parsed: number = parseFloat(value);
+          if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
+            return;
+          }
+          if (Math.abs(parsed - this.stopPosition) < 0.0001) {
+            return;
+          }
+          this.onPosition(parsed);
         })
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Center)
+        .onBlur(() => {
+          this.positionDraft = formatStop(this.stopPosition);
+        })
+
+      // The web puts `<input type="color">` here - the swatch that opens the
+      // picker - not a swatch plus a hex text field.
+      ColorField({
+        hex: this.stopHex,
+        label: t('Stop colour'),
+        onPick: (hex: string) => {
+          this.onColour(hex);
+        },
+      })
+        .width(COL_COLOUR)
+
+      TextInput({ text: this.opacityDraft })
+        .type(InputType.NUMBER_DECIMAL)
+        .height(36)
+        .width(COL_OPACITY)
+        .fontSize(TEXT_XS)
+        .fontColor(palette().foreground)
+        .backgroundColor(palette().surface)
+        .borderRadius(RADIUS_SM)
+        .borderWidth(1)
+        .borderColor(palette().input)
+        .padding({ left: 8, right: 8 })
+        .onChange((value: string) => {
+          this.opacityDraft = value;
+          const parsed: number = parseFloat(value);
+          if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
+            return;
+          }
+          if (Math.abs(parsed - this.stopOpacity) < 0.0001) {
+            return;
+          }
+          this.onOpacity(parsed);
+        })
+        .onBlur(() => {
+          this.opacityDraft = formatStop(this.stopOpacity);
+        })
 
       Text(fill(t('{percent}% signal, about {dbm} dBm'), {
         'percent': String(Math.round(this.stopPosition * 100)),
@@ -472,9 +456,20 @@ struct GradientStopRow {
       }))
         .fontSize(TEXT_XS)
         .fontColor(palette().mutedForeground)
-        .width('100%')
+        .layoutWeight(1)
+
+      IconButton({
+        path: X,
+        buttonSize: COL_REMOVE,
+        iconSize: 16,
+        color: palette().mutedForeground,
+        disabled: !this.canRemove,
+        onTap: () => {
+          this.onRemove();
+        },
+      })
     }
     .width('100%')
-    .alignItems(HorizontalAlign.Start)
+    .alignItems(VerticalAlign.Center)
   }
 }

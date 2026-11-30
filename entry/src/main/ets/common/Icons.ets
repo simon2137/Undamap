@@ -115,6 +115,10 @@ export const TRIANGLE_ALERT: string = 'm21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14'
 /** lucide's Check. */
 export const CHECK: string = 'M20 6 9 17l-5-5';
 
+/** lucide "pipette": the eyedropper the browser's colour picker shows. */
+export const PIPETTE: string = 'm2 22 1-1h3l9-9 M3 21v-3l9-9 '
+  + 'M15 6l3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z';
+
 /** lucide's X. */
 export const X: string = 'M18 6 6 18 M6 6l12 12';
 

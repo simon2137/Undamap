@@ -38,6 +38,7 @@ import {
   palette,
 } from '../components/Ui';
 import { GradientEditor } from '../components/GradientEditor';
+import { ColorField } from '../components/ColorPicker';
 import { saveBinaryFile } from '../common/Files';
 import { apNameFor, formatZoom } from '../model/Format';
 import {
@@ -475,8 +476,16 @@ export struct HeatmapsTab {
   @State private rendering: boolean = false;
   @State private scalesOpen: boolean = false;
   @State private showLook: boolean = false;
+  /**
+   * The label colour the picker last gave us.
+   *
+   * The swatch and the sliders read `AppStore.doc`, which is a plain static
+   * field: writing it does not re-run `build()`, so the swatch kept showing
+   * the colour the document had when the block first appeared. Holding the
+   * pick here gives the field something ArkUI actually watches.
+   */
+  @State private textColour: string = '';
   @State private enlargedKey: string = '';
-  @State private pointColorDraft: string = '';
   /** Scanned signal: off until ticked; the survey's own network to start with */
   @State private showScanned: boolean = false;
   @State private pickedNetwork: string = '';
@@ -497,11 +506,24 @@ export struct HeatmapsTab {
   private renderedDocStamp: string = '';
 
   aboutToAppear(): void {
+    this.seedTextColour();
     this.scheduleRender();
   }
 
   onStoreChanged(): void {
+    this.seedTextColour();
     this.scheduleRender();
+  }
+
+  /** Take the saved label colour, unless the picker is mid-drag on a new one. */
+  private seedTextColour(): void {
+    const doc: SurveyDocument | null = AppStore.doc;
+    if (doc === null) {
+      return;
+    }
+    if (this.textColour === '') {
+      this.textColour = doc.pointValueColor;
+    }
   }
 
   private doc(): SurveyDocument | null {
@@ -1276,37 +1298,29 @@ export struct HeatmapsTab {
               this.scheduleRender();
             },
           })
+          // The web's row is `<label>` + `<input type="color">` (h-9 w-12),
+          // i.e. a swatch that opens the picker and no hex field beside it:
+          // ReadingLabelSettings.tsx:88-99.
           Row({ space: 8 }) {
             Text(t('Text colour'))
               .fontSize(TEXT_SM)
               .fontColor(palette().foreground)
               .layoutWeight(1)
-            Circle()
-              .width(16)
-              .height(16)
-              .fill(this.doc() !== null ? (this.doc() as SurveyDocument).pointValueColor : '#14181f')
-              .borderWidth(1)
-              .borderColor(palette().border)
-            TextInput({ text: this.doc() !== null ? (this.doc() as SurveyDocument).pointValueColor : '#14181f' })
-              .width(96)
-              .height(32)
-              .fontSize(TEXT_SM)
-              .backgroundColor(palette().surface)
-              .borderRadius(6)
-              .borderWidth(1)
-              .borderColor(palette().input)
-              .onChange((value: string) => {
-                this.pointColorDraft = value;
-              })
-              .onSubmit(() => {
-                if (/^#[0-9a-fA-F]{6}$/.test(this.pointColorDraft.trim())) {
-                  AppStore.patchSettings({ pointValueColor: this.pointColorDraft.trim() });
-                  AppStore.flushSettings();
-                  this.scheduleRender();
-                }
-              })
+            ColorField({
+              hex: this.textColour !== ''
+                ? this.textColour
+                : (this.doc() !== null ? (this.doc() as SurveyDocument).pointValueColor : '#14181f'),
+              label: t('Text colour'),
+              onPick: (hex: string) => {
+                this.textColour = hex;
+                AppStore.patchSettings({ pointValueColor: hex });
+                AppStore.flushSettings();
+                this.scheduleRender();
+              },
+            })
           }
           .width('100%')
+          .alignItems(VerticalAlign.Center)
         }
         .width('100%')
         .padding({ top: 8 })
