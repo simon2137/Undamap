@@ -458,6 +458,21 @@ export struct SwitchRow {
 
   @State private showHelp: boolean = false;
 
+  /**
+   * The popover's body. A `bindPopup` builder must be a @Builder method: the
+   * component chain inside a plain arrow function is not transformed by the
+   * ArkTS compiler, so `Text(...)` returns undefined and `.fontSize` on it
+   * killed the process (jscrash, "Cannot read property fontSize of undefined").
+   */
+  @Builder
+  helpPopup() {
+    Text(this.help)
+      .fontSize(TEXT_XS)
+      .fontColor(palette().popoverForeground)
+      .padding(12)
+      .width(288)
+  }
+
   build() {
     Column({ space: 2 }) {
       Row({ space: 8 }) {
@@ -469,11 +484,7 @@ export struct SwitchRow {
           AppIcon({ path: INFO_CIRCLE, iconSize: 14, color: palette().mutedForeground })
             .bindPopup(this.showHelp, {
               builder: () => {
-                Text(this.help)
-                  .fontSize(TEXT_XS)
-                  .fontColor(palette().popoverForeground)
-                  .padding(12)
-                  .width(288)
+                this.helpPopup();
               },
               placement: Placement.Top,
               onStateChange: (e) => {
@@ -602,6 +613,16 @@ export struct HelpDot {
   @Prop help: string = '';
   @State private show: boolean = false;
 
+  /** The popover's body; see SwitchRow.helpPopup for why this is a @Builder. */
+  @Builder
+  helpPopup() {
+    Text(this.help)
+      .fontSize(TEXT_XS)
+      .fontColor(palette().popoverForeground)
+      .padding(12)
+      .width(288)
+  }
+
   build() {
     Stack() {
       AppIcon({ path: INFO_CIRCLE, iconSize: 14, color: palette().mutedForeground })
@@ -614,11 +635,7 @@ export struct HelpDot {
     })
     .bindPopup(this.show, {
       builder: () => {
-        Text(this.help)
-          .fontSize(TEXT_XS)
-          .fontColor(palette().popoverForeground)
-          .padding(12)
-          .width(288)
+        this.helpPopup();
       },
       placement: Placement.Top,
       onStateChange: (e) => {

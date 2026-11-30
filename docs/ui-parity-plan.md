@@ -1221,3 +1221,125 @@ if (this.selectedMetrics.indexOf('signalStrength') !== -1) {
 ### 19.5 测试数据的清理
 
 验证时把 2in1 的文字大小改成 40%、不透明度改成 50%、半径改成 290；平板改成 100%、55%、800。两台现在都已回到默认（`radiusDivider = null`、`pointValueScale = 75`、`pointValueOpacity = 0.5`、`showPointValues = true`、`pointValueColor = #14181F`）。
+
+## 20. 半径拖动"看不到变化"：三层问题（已验收）
+
+### 20.1 现象
+
+第 19 轮之后读数已经能跟随拖动，但热力图本身在模拟器上仍然不随半径变化；偶尔拖到很大（760 px）会整幅变白。
+
+### 20.2 原因一：`ForEach` 的 key 不变，旧节点被复用
+
+`HeatmapsTab` 里画廊的 `ForEach` 用 `(item: MapRender) => item.spec.key` 当 key。重新渲染后 `MapRender` 对象换了、`spec.key` 没变，ArkUI 认为还是同一个子节点，直接复用旧的 `HeatmapTileView`，`@Prop item` 没有更新，`mapTile` 也就不会再被调用一次 —— 新光栅路径永远到不了 `Image`。
+
+**修法**：两处 `ForEach`（`mapTile` 内层与 `mapRows` 外层）的 key 都改成 `${item.spec.key}|${item.basePath}`。`basePath` 每次渲染都是新文件名（见 20.4），key 必然变化，子节点重建。
+
+### 20.3 原因二：原生渲染器在大半径下只填了几行
+
+这一轮给原生渲染器加了"逐行候选点筛选"（把落在当前行带内的点先挑出来，避免每像素遍历全部点）。它在宿主机上用 Python 复现算法是正确的，但 x86_64 原生构建出来的结果只有末尾几行有内容：
+
+```
+probe r=760 1024x763 firstRow=760 nonWhite=3072/781312
+```
+
+整幅图因此被 `hasContent()` 判为空 → 走 ArkTS 兜底 → 兜底分辨率只有 768，放大后看起来就是一片白。
+
+**修法**：去掉这个逐行筛选，恢复逐像素遍历全部点。修复后同一探针：
+
+```
+probe r=760 1024x763 firstRow=0 nonWhite=781312/781312
+```
+
+### 20.4 原因三：`Image` 会缓存同一个 URI 的解码结果
+
+每次渲染都写到同一个 `raster.png`，`Image` 认为 URI 没变、复用旧位图。改成 `rasterSeq` 自增 + `rasterPath(key)` 生成唯一文件名，只保留最近两个文件（旧的在下一轮删除，避免 `Image` 还在读时被删）。
+
+### 20.5 原因四（本轮真正的崩溃点）：`napi_get_typedarray_info` 返回的是字节数
+
+验证时拖动半径直接把进程打崩了：
+
+```
+Reason:Signal:SIGSEGV(SEGV_ACCERR)
+#00 renderRows   heatmap_render.cpp:71
+#01 renderHeatmap heatmap_render.cpp:220
+```
+
+`heatmap_render.cpp` 里把 `napi_get_typedarray_info` 的 `length` 当成元素个数用了：
+
+```cpp
+in.pointCount = pointsLength / 3;          // 错：length 是字节数
+```
+
+`Float64Array` 每个元素 8 字节，所以 `pointCount` 大了 8 倍（再除 3 的那一步本意是"每个点三个 double"）。小半径时循环提前被 `distSq > radiusSq` 的 `continue` 挡住，越界读到的只是同页内存，静默出错误结果；半径一大，每个点都要访问，直接走进未映射页 → SIGSEGV。
+
+**修法**：
+
+```cpp
+in.pointCount = pointsLength / (3 * sizeof(double));
+```
+
+顺带把 `std::pow(distSq, 1.5)` 换成 `distSq * std::sqrt(distSq)`（同值，省掉超越函数调用），并把线程池改回单线程 —— 线程池在这个 x86 模拟器上同样在 `renderRows` 里崩过，还会偶尔不写任何内容就返回（纯白图且无报错）。
+
+### 20.6 验收
+
+- **平板 2880×1920**：半径 60 px（斑点收成小圆点）、430 px、800 px（各点连成一片）三档全部即时重绘，进程 `pid` 全程存活，无新的 `cppcrash` 日志。
+- **2in1 3120×2080**：半径从 180 px 拖到 800 px，热力图随之扩散；进程存活。
+- 构建 0 ArkTS:ERROR。
+- 临时探针日志已从 `HeatmapRender.ets` 移除。
+
+### 20.7 测试数据的清理
+
+验证后两台模拟器的 `Demo_flat.png.json` 都已从 `.cache/crash/restore5555.json` / `restore5577.json` 还原（`radiusDivider = null`、`pointValueScale = 75`、`pointValueOpacity = 0.5`、`showPointValues = true`、`pointValueColor = #14181F`）。
+
+## 21. 点击说明图标（感叹号）必闪退（已验收）
+
+### 21.1 现象
+
+界面上任何一处说明小图标（`?` / `!`）点下去，进程立刻死掉，没有任何 ArkTS 异常提示。
+
+### 21.2 抓取
+
+`/data/log/faultlog/faultlogger/jscrash-...log`：
+
+```
+Error name:TypeError
+Error message:Cannot read property fontSize of undefined
+Stacktrace:
+    at builder entry (entry/src/main/ets/components/Ui.ets:618:12)
+    at anonymous entry (entry/src/main/ets/components/Ui.ets:615:6)
+    at rerender entry (entry/src/main/ets/components/Ui.ets:631:4)
+```
+
+### 21.3 原因
+
+`HelpDot` 与 `SwitchRow` 都用 `bindPopup(this.show, { builder: () => { Text(...)... } })` —— 一个**普通箭头函数**里直接写组件链。ArkUI 只会把真正的 `@Builder` 方法体编译成"创建组件"的调用，箭头函数体里的 `Text(...)` 只是一个普通函数调用，返回 `undefined`，接下去的 `.fontSize()` 就抛 `TypeError`。这个 `TypeError` 发生在 popup 的 builder 里，没有任何 try/catch 能接住，JS 线程直接退出。
+
+### 21.4 修法
+
+两处都抽出真正的 `@Builder helpPopup()`，`builder:` 只负责调用它：
+
+```ts
+@Builder
+helpPopup() {
+  Text(this.help)
+    .fontSize(13)
+    .padding(12)
+    .constraintSize({ maxWidth: 260 })
+}
+
+// ...
+.bindPopup(this.show, {
+  builder: () => { this.helpPopup(); },
+  // ...
+})
+```
+
+### 21.5 验收
+
+- **2in1**：平面图页「扫描所有接入点」、设置页「从其他调查复制设置」、右下角 `?`、「使用统计」、热力图页「半径」、「测试时长」、「抖动与丢包」（UDP 行）、ipconfig 字段的说明 —— 逐个点击，弹层正常显示，`pid` 保持不变。
+- **平板**：「扫描所有接入点」、测速服务器说明、「测试时长」、UDP 行、「半径」、右上角帮助按钮 —— 全部正常，`pid` 保持不变。
+- 构建 0 ArkTS:ERROR。
+
+### 21.6 测试数据的清理
+
+同 20.7，两台模拟器已还原默认数据。

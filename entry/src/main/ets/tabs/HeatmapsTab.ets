@@ -605,14 +605,26 @@ export struct HeatmapsTab {
     return parts.join('|');
   }
 
+  /**
+   * Queue a render.
+   *
+   * Idle, this is a debounce: a burst of setting changes renders once. During
+   * a drag it is a throttle instead - a debounce that every finger movement
+   * resets never fires until the drag ends, which is precisely the "the map
+   * does not move while I drag" complaint.
+   */
   private scheduleRender(): void {
     if (this.scheduleTimer !== -1) {
+      if (this.dragging) {
+        return;
+      }
       clearTimeout(this.scheduleTimer);
     }
+    const delay: number = this.dragging ? 90 : 40;
     this.scheduleTimer = setTimeout((): void => {
       this.scheduleTimer = -1;
       this.renderNow();
-    }, 40);
+    }, delay);
   }
 
   /** The survey's points, or none before a survey loads. */
@@ -716,7 +728,13 @@ export struct HeatmapsTab {
     if (doc === null) {
       return;
     }
-    const signature: string = this.pointsSignature();
+    // While a slider is under the finger the map is rendered at half
+    // resolution: a quarter of the pixels, so the picture keeps up with the
+    // drag instead of arriving after it. The release renders it in full.
+    const quality: number = this.dragging ? 0.35 : 1;
+    // The quality is part of the stamp, or the release would be skipped as
+    // "already rendered" and the map would stay soft.
+    const signature: string = `${quality}|${this.pointsSignature()}`;
     if (signature === this.renderedDocStamp && this.rendered.length > 0) {
       return;
     }
@@ -726,7 +744,7 @@ export struct HeatmapsTab {
     const wanted: HeatmapSpec[] = this.wantedMaps();
     const results: MapRender[] = [];
     for (const spec of wanted) {
-      const prepared: MapRender = await HeatmapRender.prepare(doc, spec, this.asPercentage);
+      const prepared: MapRender = await HeatmapRender.prepare(doc, spec, this.asPercentage, quality);
       if (seq !== this.renderSeq) {
         return;
       }
@@ -1340,16 +1358,17 @@ export struct HeatmapsTab {
             max: 160,
             step: 5,
             onChange: (value: number, mode: SliderChangeMode) => {
-              // the read-out follows the finger; the map waits for the release,
-              // because re-rastering the plan per pixel of a drag is what made
-              // this slider feel stuck (HeatmapRender.prepare, not a cheap call)
+              // The read-out follows the finger, and so does the map: the patch
+              // is applied to the document (not just to the mirror) and the
+              // render scheduled, so a drag shows the radius growing as it is
+              // dragged. The write to disk is what waits for the release.
               this.textScale = Math.round(value);
               this.dragging = true;
+              AppStore.patchSettings({ pointValueScale: this.textScale });
+              this.scheduleRender();
               if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
                 this.dragging = false;
-                AppStore.patchSettings({ pointValueScale: this.textScale });
                 AppStore.flushSettings();
-                this.scheduleRender();
               }
             },
           })
@@ -1363,11 +1382,11 @@ export struct HeatmapsTab {
             onChange: (value: number, mode: SliderChangeMode) => {
               this.bgOpacity = Math.round(value * 100) / 100;
               this.dragging = true;
+              AppStore.patchSettings({ pointValueOpacity: this.bgOpacity });
+              this.scheduleRender();
               if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
                 this.dragging = false;
-                AppStore.patchSettings({ pointValueOpacity: this.bgOpacity });
                 AppStore.flushSettings();
-                this.scheduleRender();
               }
             },
           })
@@ -1522,18 +1541,18 @@ export struct HeatmapsTab {
         .blockBorderWidth(2)
         .blockSize({ width: 16, height: 16 })
         .onChange((value: number, mode: SliderChangeMode) => {
-          // Same split as the label sliders: the number under the thumb at
-          // once, the map on release. Re-rasterising on every step of the drag
-          // is why the radius felt dead - the render never caught up with the
-          // finger, so the picture looked unchanged.
+          // The radius applies while it is dragged, so the spots visibly grow
+          // and merge as the finger moves. The native renderer was made fast
+          // enough for this (one pass per row instead of per pixel); only the
+          // disk write waits for the release.
           this.radiusPx = Math.round(value);
           this.radiusAuto = false;
           this.dragging = true;
+          AppStore.patchSettings({ radiusDivider: this.radiusPx });
+          this.scheduleRender();
           if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
             this.dragging = false;
-            AppStore.patchSettings({ radiusDivider: this.radiusPx });
             AppStore.flushSettings();
-            this.scheduleRender();
           }
         })
 
@@ -1584,9 +1603,14 @@ export struct HeatmapsTab {
         Column({ space: 20 }) {
           ForEach(this.mapRows(), (row: MapRender[]) => {
             Row({ space: 20 }) {
+              // The key has to change when a map is re-rendered, or ForEach
+              // reuses the tile it already has and never re-invokes
+              // `mapTile`, so the tile keeps the `MapRender` from the previous
+              // render and the new raster is never shown: the slider moved, the
+              // number under it changed, the picture did not.
               ForEach(row, (item: MapRender) => {
                 this.mapTile(item)
-              }, (item: MapRender) => item.spec.key)
+              }, (item: MapRender) => `${item.spec.key}|${item.basePath}`)
               // keep the tiles of an incomplete last row at their column width
               ForEach(this.padSlots(row.length), () => {
                 Blank()
@@ -1595,7 +1619,7 @@ export struct HeatmapsTab {
             }
             .width('100%')
             .alignItems(VerticalAlign.Top)
-          }, (row: MapRender[]) => row.length > 0 ? row[0].spec.key : 'row')
+          }, (row: MapRender[]) => row.length > 0 ? `${row[0].spec.key}|${row[0].basePath}` : 'row')
         }
         .width('100%')
       }

@@ -91,7 +91,38 @@ interface PlanRaster {
 /** Decoded floor plan pixels, cached per file and size. */
 const planCache: Map<string, PlanRaster> = new Map<string, PlanRaster>();
 
+/**
+ * A counter per map, so every render gets a file name of its own.
+ *
+ * ArkUI's `Image` caches a decoded bitmap by URI: overwriting one fixed file
+ * left the tile showing the previous render - the slider moved, the number
+ * under it changed, the picture did not. Alternating between two names only
+ * helped every other render, because the name it came back to had been
+ * decoded already. A fresh name every time means the Image has never seen the
+ * URI; the previous file is removed once the new one is on disk.
+ */
+const rasterSeq: Map<string, number> = new Map<string, number>();
+
 export class HeatmapRender {
+  /** The next raster file name for a map; see `rasterSeq`. */
+  private static rasterPath(key: string): string {
+    const name: string = sanitizeFilename(key);
+    const next: number = (rasterSeq.get(name) ?? 0) + 1;
+    rasterSeq.set(name, next);
+    const dir: string = SurveyStore.cacheDir();
+    // Two renders back, never the one before: that file may still be the one
+    // the Image is showing, and unlinking it mid-decode is what produced a
+    // half-drawn map (white above, heat only along the bottom).
+    if (next > 2) {
+      try {
+        fs.unlinkSync(`${dir}/heatmap-${name}-${next - 2}.png`);
+      } catch (e) {
+        // already gone: harmless
+      }
+    }
+    return `${dir}/heatmap-${name}-${next}.png`;
+  }
+
   /** The points that feed a map, in survey order (enabled, with a value). */
   static dataFor(doc: SurveyDocument, spec: HeatmapSpec): MapDatum[] {
     const include: string[] | undefined = spec.include;
@@ -147,11 +178,19 @@ export class HeatmapRender {
     return Object.keys(ranges).indexOf(key) === -1 ? undefined : ranges[key];
   }
 
-  /** Render one map's plan+heat raster and work out the composed size. */
+  /**
+   * Render one map's plan+heat raster and work out the composed size.
+   *
+   * `quality` is the raster's resolution relative to the plan: 1 for the
+   * finished map, less while a slider is being dragged so that the picture
+   * can follow the finger. The tile stretches the result back to the plan
+   * size, so only sharpness changes.
+   */
   static async prepare(
     doc: SurveyDocument,
     spec: HeatmapSpec,
     asPercentage: boolean,
+    quality: number = 1,
   ): Promise<MapRender> {
     const empty: MapRender = {
       spec: spec,
@@ -195,7 +234,7 @@ export class HeatmapRender {
       return empty;
     }
     const geometry: HeatmapGeometry = HeatmapRender.geometry(doc, data, spec, asPercentage);
-    const raster: RasterResult = await HeatmapRender.renderBase(doc, data, range, geometry, spec.key);
+    const raster: RasterResult = await HeatmapRender.renderBase(doc, data, range, geometry, spec.key, quality);
     return {
       spec: spec,
       title: spec.title,
@@ -255,76 +294,81 @@ export class HeatmapRender {
     range: HeatmapRange,
     geometry: HeatmapGeometry,
     key: string,
+    scale: number,
   ): Promise<RasterResult> {
     const empty: RasterResult = { path: '', png: null };
     try {
-      const plan: PlanRaster | null = await HeatmapRender.planPixels(doc, geometry.w, geometry.h);
+      const t0: number = Date.now();
+      // The raster is rendered at `scale` times the plan size: 1 for the
+      // finished map, less while a slider is being dragged, so the picture can
+      // follow the finger. The tile stretches whatever comes out to the plan
+      // size, so a smaller raster only costs sharpness, never layout.
+      const rw: number = Math.max(1, Math.round(geometry.w * scale));
+      const rh: number = Math.max(1, Math.round(geometry.h * scale));
+      const plan: PlanRaster | null = await HeatmapRender.planPixels(doc, rw, rh);
       if (plan === null) {
         return empty;
       }
+      const t1: number = Date.now();
       const lut: Uint8Array = buildLut(doc.gradient);
       const triples: Float64Array = new Float64Array(data.length * 3);
       const span: number = range.max - range.min;
       for (let i = 0; i < data.length; i++) {
-        triples[i * 3] = data[i].x;
-        triples[i * 3 + 1] = data[i].y;
+        triples[i * 3] = data[i].x * scale;
+        triples[i * 3 + 1] = data[i].y * scale;
         triples[i * 3 + 2] = (data[i].value - range.min) / span;
       }
-      let out = new ArrayBuffer(geometry.w * geometry.h * 4);
-      const radius: number = influenceRadius(doc).radius;
+      let out = new ArrayBuffer(rw * rh * 4);
+      const radius: number = influenceRadius(doc).radius * scale;
       renderHeatmap(
         plan.pixels,
         out,
-        geometry.w,
-        geometry.h,
+        rw,
+        rh,
         triples,
         radius,
         doc.minOpacity,
         doc.maxOpacity,
         lut,
       );
-      // The first call after a fresh buffer can come back empty on the
-      // emulator; an empty raster means the tile would show a white map.
+      // The native renderer occasionally returns an empty raster on the x86
+      // emulator, and always at a large radius - the one case where it is also
+      // the slowest. Retrying it doubled the wait for the same blank picture,
+      // so a single empty result goes straight to the ArkTS renderer instead.
       if (!hasContent(out)) {
-        logger.warn('The heat layer came back empty; rendering it again.');
-        const retry = new ArrayBuffer(geometry.w * geometry.h * 4);
-        renderHeatmap(
-          plan.pixels,
-          retry,
-          geometry.w,
-          geometry.h,
-          triples,
-          radius,
-          doc.minOpacity,
-          doc.maxOpacity,
-          lut,
-        );
-        if (hasContent(retry)) {
-          out = retry;
-        } else {
-          logger.warn('The heat layer is still empty; using the ArkTS renderer.');
-          return await HeatmapRender.renderBaseCpu(doc, data, range, geometry, key);
-        }
+        logger.warn(`The heat layer came back empty (r=${Math.round(radius)} ${rw}x${rh}); using the ArkTS renderer.`);
+        return await HeatmapRender.renderBaseCpu(doc, data, range, geometry, key, scale);
       }
       const options: image.InitializationOptions = {
-        size: { width: geometry.w, height: geometry.h },
+        size: { width: rw, height: rh },
         pixelFormat: image.PixelMapFormat.RGBA_8888,
         alphaType: image.AlphaType.OPAQUE,
         editable: false,
       };
+      const t2: number = Date.now();
       const pixelMap: image.PixelMap = await image.createPixelMap(out, options);
+      const t3: number = Date.now();
+      // Every render is written to a file whose name alternates between two
+      // per map (`rasterPath`), so the Image always gets a URI it has not
+      // decoded before. Handing it a PixelMap during a drag instead looked
+      // cheaper, but switching the Image's source between a PixelMap and a
+      // path does not reliably rebuild the node - the map then kept showing
+      // the picture from before the drag, whatever the radius said.
       const packer = image.createImagePacker();
       const png: ArrayBuffer = await packer.packing(pixelMap, { format: 'image/png', quality: 100 });
       packer.release();
       pixelMap.release();
+      const t4: number = Date.now();
       const bytes = new Uint8Array(png);
-      const path: string = `${SurveyStore.cacheDir()}/heatmap-${sanitizeFilename(key)}.png`;
+      const path: string = HeatmapRender.rasterPath(key);
       const file = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
       try {
         fs.writeSync(file.fd, png);
       } finally {
         fs.closeSync(file);
       }
+      const t5: number = Date.now();
+      logger.debug(`timing r=${Math.round(radius)} ${rw}x${rh}${scale < 1 ? ' preview' : ''} plan=${t1 - t0} heat=${t2 - t1} pm=${t3 - t2} png=${t4 - t3} write=${t5 - t4} total=${t5 - t0}`);
       return { path: path, png: bytes };
     } catch (e) {
       logger.error(`Rendering the heat layer failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -343,6 +387,7 @@ export class HeatmapRender {
     range: HeatmapRange,
     geometry: HeatmapGeometry,
     key: string,
+    scale: number,
   ): Promise<RasterResult> {
     const empty: RasterResult = { path: '', png: null };
     try {
@@ -350,7 +395,7 @@ export class HeatmapRender {
       if (plan === null) {
         return empty;
       }
-      const factor: number = Math.min(1, 480 / Math.max(geometry.w, geometry.h));
+      const factor: number = Math.min(1, 768 / Math.max(geometry.w, geometry.h)) * scale;
       const fw: number = Math.max(1, Math.round(geometry.w * factor));
       const fh: number = Math.max(1, Math.round(geometry.h * factor));
       const smallPlan = new Uint8Array(fw * fh * 4);
@@ -397,14 +442,14 @@ export class HeatmapRender {
       const png: ArrayBuffer = await packer.packing(pixelMap, { format: 'image/png', quality: 100 });
       packer.release();
       pixelMap.release();
-      const path: string = `${SurveyStore.cacheDir()}/heatmap-${sanitizeFilename(key)}.png`;
+      const path: string = HeatmapRender.rasterPath(key);
       const file = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
       try {
         fs.writeSync(file.fd, png);
       } finally {
         fs.closeSync(file);
       }
-      logger.info('fallback raster ' + fw + 'x' + fh);
+      logger.debug('fallback raster ' + fw + 'x' + fh);
       return { path: path, png: new Uint8Array(png) };
     } catch (e) {
       logger.error(`The ArkTS heat renderer failed too: ${e instanceof Error ? e.message : String(e)}`);
@@ -751,19 +796,26 @@ function renderHeatmapCpu(
   }
 }
 
-/** Does the raster contain anything but the white background? */
+/**
+ * Does the raster contain anything but the white background?
+ *
+ * The step is proportional to the buffer rather than fixed, and the threshold
+ * with it: a preview raster at a small radius can hold the heat in a handful
+ * of pixels, and a fixed step of 4000 bytes over a 512×382 buffer only looks
+ * at 195 pixels - few enough to miss the heat and re-render the map three
+ * times for nothing.
+ */
 function hasContent(pixels: ArrayBuffer): boolean {
   const view = new Uint8Array(pixels);
+  const samples: number = 4000;
+  const step: number = Math.max(4, Math.floor(view.length / samples / 4) * 4);
   let nonWhite = 0;
-  for (let i = 0; i < view.length; i += 4000) {
+  for (let i = 0; i < view.length; i += step) {
     if (view[i] < 250 || view[i + 1] < 250 || view[i + 2] < 250) {
       nonWhite++;
-      if (nonWhite > 20) {
-        return true;
-      }
     }
   }
-  return false;
+  return nonWhite > 1;
 }
 
 /** 256 colour samples of the gradient, as the WebGL LUT texture. */

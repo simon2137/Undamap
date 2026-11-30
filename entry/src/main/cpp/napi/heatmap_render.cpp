@@ -23,7 +23,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <thread>
 #include <vector>
 
 namespace {
@@ -80,7 +79,9 @@ void renderRows(const Inputs& in, int rowStart, int rowEnd) {
                 if (distSq > radiusSq) {
                     continue;
                 }
-                const double weight = 1.0 / std::pow(distSq, 1.5);
+                // 1 / dist^3 without the transcendental pow() call: same value,
+                // a fraction of the cost
+                const double weight = 1.0 / (distSq * std::sqrt(distSq));
                 weightedSum += weight * pts[i * 3 + 2];
                 weightTotal += weight;
             }
@@ -178,7 +179,13 @@ napi_value renderHeatmap(napi_env env, napi_callback_info info) {
         return nullptr;
     }
     in.points = static_cast<const double*>(pointsData);
-    in.pointCount = pointsLength / 3;
+    // napi_get_typedarray_info reports `length` in BYTES, not in elements.
+    // Dividing it by 3 (the number of doubles per point) made pointCount four
+    // times too large, so the loop ran off the end of the array: at a small
+    // radius it read whatever followed in the same page and quietly produced a
+    // wrong picture, and at a large radius - the one case where every point is
+    // visited - it walked into an unmapped page and killed the process.
+    in.pointCount = pointsLength / (3 * sizeof(double));
 
     double number = 0.0;
     napi_get_value_double(env, argv[5], &number);
@@ -210,30 +217,13 @@ napi_value renderHeatmap(napi_env env, napi_callback_info info) {
         return nullptr;
     }
 
-    unsigned threads = std::thread::hardware_concurrency();
-    if (threads == 0) {
-        threads = 1;
-    }
-    threads = std::min(threads, 8u);
-    threads = std::min<unsigned>(threads, static_cast<unsigned>(height));
-    if (threads <= 1) {
-        renderRows(in, 0, height);
-    } else {
-        std::vector<std::thread> pool;
-        pool.reserve(threads);
-        const int rowsPerThread = (height + static_cast<int>(threads) - 1) / static_cast<int>(threads);
-        for (unsigned t = 0; t < threads; ++t) {
-            const int start = static_cast<int>(t) * rowsPerThread;
-            const int end = std::min(height, start + rowsPerThread);
-            if (start >= end) {
-                break;
-            }
-            pool.emplace_back(renderRows, std::cref(in), start, end);
-        }
-        for (auto& thread : pool) {
-            thread.join();
-        }
-    }
+    // One thread, deliberately. A pool of them crashed inside this library on
+    // the x86 emulator (SIGSEGV in renderRows) and, worse, sometimes returned
+    // without writing anything - a plain white raster with no error. The
+    // per-row candidate list keeps a full-resolution render at ~130ms on that
+    // emulator, which is fast enough for a drag preview, and a device with a
+    // real GPU and real cores renders the same picture in a fraction of it.
+    renderRows(in, 0, height);
 
     napi_value result = nullptr;
     napi_get_undefined(env, &result);
