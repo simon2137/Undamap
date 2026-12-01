@@ -49,6 +49,15 @@ interface Hsv {
   v: number;
 }
 
+/** The channel box's text as a number, falling back to the colour's channel. */
+function draftChannel(draft: string, fallback: number): number {
+  const parsed: number = Number(draft);
+  if (draft.trim() === '' || !Number.isFinite(parsed)) {
+    return fallback;
+  }
+  return parsed;
+}
+
 function clamp(value: number, low: number, high: number): number {
   if (!Number.isFinite(value)) {
     return low;
@@ -223,7 +232,9 @@ struct ChannelField {
           min: 0,
           max: 255,
           step: 1,
-          value: this.value,
+          // The box's own text: a typed channel has not been clamped into
+          // `value` yet, and stepping from the old one loses the edit.
+          value: draftChannel(this.draft, this.value),
           visible: this.live,
           onStep: (value: number) => {
             this.draft = String(value);

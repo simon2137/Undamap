@@ -846,11 +846,19 @@ export struct NumberSpinner {
 
   @State private hovered: boolean = false;
 
+  /**
+   * The value one step away, in `direction` (+1 up, -1 down).
+   *
+   * One click always moves by exactly `step`. It deliberately does *not*
+   * snap to a multiple of the step first: a box holding a hand-typed 0.25
+   * with step 0.1 must reach 0.35, and snapping would land it on 0.3 - a
+   * visible half-step, which reads as "the arrows are not 0.1".
+   */
   private steppedValue(direction: number): number {
     const next: number = this.value + direction * this.step;
-    const snapped: number = Math.round(next / this.step) * this.step;
-    // toFixed with the step's own precision: 3 * 0.1 is 0.30000000000000004.
-    const rounded: number = Number(snapped.toFixed(decimalsOf(this.step)));
+    // Six places only strips float noise (0.7 + 0.1 = 0.7999999999999999);
+    // it is not a rounding of the step, so 0.25 + 0.1 still gives 0.35.
+    const rounded: number = Number(next.toFixed(6));
     return Math.min(this.max, Math.max(this.min, rounded));
   }
 
@@ -887,13 +895,6 @@ export struct NumberSpinner {
   }
 }
 
-/** How many decimals a step needs, so 0.1 does not become 0.1000000000001. */
-export function decimalsOf(step: number): number {
-  const text: string = String(step);
-  const dot: number = text.indexOf('.');
-  return dot < 0 ? 0 : text.length - dot - 1;
-}
-
 /** A numeric field: keeps the typed text, commits finite in-range values. */
 @Component
 export struct NumberField {
@@ -910,6 +911,21 @@ export struct NumberField {
 
   aboutToAppear(): void {
     this.draft = formatDraft(this.value);
+  }
+
+  /**
+   * What the box is showing, not what the store holds.
+   *
+   * The arrows must step from the number the user is looking at: a typed 0.25
+   * has to reach 0.35 even when `value` still carries the old 0.7 (the store
+   * only sees a commit, and a value the caller rejects never arrives).
+   */
+  private currentValue(): number {
+    const parsed: number = Number(this.draft);
+    if (this.draft.trim() === '' || !Number.isFinite(parsed)) {
+      return this.value;
+    }
+    return parsed;
   }
 
   build() {
@@ -946,7 +962,7 @@ export struct NumberField {
         min: this.min,
         max: this.max,
         step: this.step,
-        value: this.value,
+        value: this.currentValue(),
         visible: this.live,
         onStep: (value: number) => {
           this.draft = formatDraft(value);

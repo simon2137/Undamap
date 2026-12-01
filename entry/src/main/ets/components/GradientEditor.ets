@@ -166,6 +166,15 @@ function gradientColourAt(stops: GradientStop[], t: number): string {
   return last.hex;
 }
 
+/** The box's text as a number, falling back to the model when it is empty. */
+function draftNumber(draft: string, fallback: number): number {
+  const parsed: number = Number(draft);
+  if (draft.trim() === '' || !Number.isFinite(parsed)) {
+    return fallback;
+  }
+  return parsed;
+}
+
 /** A number as the text field shows it: "0.37", "5", "1". */
 function formatStop(value: number): string {
   return String(Math.round(value * 1000) / 1000);
@@ -468,7 +477,9 @@ struct GradientStopRow {
           min: 0,
           max: 1,
           step: 0.05,
-          value: this.stop.position,
+          // Step from what the box shows: a hand-typed value has not reached
+          // the stop yet, and stepping from the stale one jumps backwards.
+          value: draftNumber(this.positionDraft, this.stop.position),
           visible: this.livePosition,
           onStep: (value: number) => {
             this.positionDraft = formatStop(value);
@@ -530,7 +541,7 @@ struct GradientStopRow {
           min: 0,
           max: 1,
           step: 0.1,
-          value: this.stop.opacity,
+          value: draftNumber(this.opacityDraft, this.stop.opacity),
           visible: this.liveOpacity,
           onStep: (value: number) => {
             this.opacityDraft = formatStop(value);
