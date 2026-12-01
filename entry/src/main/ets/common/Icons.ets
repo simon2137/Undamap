@@ -166,6 +166,18 @@ export const CABLE: string = 'M17 19a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 
 export const PLUG_ZAP: string = 'M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3'
   + 'a2.4 2.4 0 0 0 0 3.4Z M2 22l3-3 M7.5 13.5L10 11 M10.5 16.5L13 14 M18 3l-4 4h6l-4 4';
 
+/**
+ * lucide's Settings2 — the "Speed test settings" row of the measuring menu.
+ *
+ * Upstream draws this one as a circle element as well as paths, so the two
+ * knobs are real circles rather than a hand-written approximation:
+ * `M14 17H5`, `M19 7h-9`, circle(17,17,r3), circle(7,7,r3).
+ * AppIcon only takes path commands, so each circle is emitted as two arcs.
+ */
+export const SETTINGS_2: string = 'M14 17H5 M19 7h-9 '
+  + 'M20 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z '
+  + 'M10 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z';
+
 /** lucide's LoaderCircle: the spinner of "Test connection" while it runs. */
 export const LOADER_CIRCLE: string = 'M21 12a9 9 0 1 1-6.219-8.56';
 

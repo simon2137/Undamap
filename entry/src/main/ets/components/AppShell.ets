@@ -18,6 +18,7 @@ import {
   TEXT_XS,
   palette,
 } from './Ui';
+import { RADIUS_MD } from '../common/Theme';
 import { FloorplanTab } from '../tabs/FloorplanTab';
 import { HeatmapsTab } from '../tabs/HeatmapsTab';
 import { PointsTab } from '../tabs/PointsTab';
@@ -36,6 +37,7 @@ import {
   FLASK_CONICAL,
   IMAGE_PLUS,
   MOON,
+  SETTINGS_2,
   SUN,
   TRIANGLE_ALERT,
   UPLOAD,
@@ -65,6 +67,9 @@ export struct AppShell {
   @State private pickerOpen: boolean = false;
   @State private planFilter: string = '';
   @State private modeOpen: boolean = false;
+  /** Which row of the measuring menu the pointer is over (upstream's
+   * `data-highlighted:bg-accent`). */
+  @State private modeHover: string = '';
   @State private aboutOpen: boolean = false;
   @State private helpOpen: boolean = false;
   @State private reportOpen: boolean = false;
@@ -156,6 +161,12 @@ export struct AppShell {
       last = Math.max(last, p.timestamp);
     }
     return last;
+  }
+
+  /** Whether this survey measures speed as well as signal. */
+  private measuringSpeed(): boolean {
+    const doc: SurveyDocument | null = this.doc();
+    return doc !== null && doc.measureSpeed;
   }
 
   private modeText(): string {
@@ -593,7 +604,29 @@ export struct AppShell {
           .borderWidth(1)
           .borderColor(palette().input)
           .backgroundColor(palette().surface)
-          .bindMenu(this.modeMenu)
+          .onClick(() => {
+            this.modeOpen = !this.modeOpen;
+          })
+          .bindPopup(this.modeOpen, {
+            builder: this.modeMenu,
+            // Upstream opens the menu with align="start", sideOffset 4: its
+            // left edge lines up with the trigger, 4px below it.
+            placement: Placement.BottomLeft,
+            popupColor: palette().popover,
+            // Without this the COMPONENT_ULTRA_THICK material lightens the
+            // popover colour, which breaks the dark theme.
+            backgroundBlurStyle: BlurStyle.NONE,
+            enableArrow: false,
+            radius: RADIUS_MD,
+            // Upstream's `shadow-float`: a tight 1px shadow plus a wide soft
+            // one, both from the same translucent ink.
+            shadow: { radius: 24, color: '#181C252E', offsetX: 0, offsetY: 8 },
+            onStateChange: (event) => {
+              if (!event.isVisible) {
+                this.modeOpen = false;
+              }
+            },
+          })
         }
         .margin({ left: 24 })
 
@@ -759,28 +792,93 @@ export struct AppShell {
     .alignItems(HorizontalAlign.Start)
   }
 
+  /**
+   * The "Measuring" menu, laid out as upstream's SurveyBar dropdown:
+   * 320 wide, 6 radius, a 1px border and the popover colour, one 4px inset.
+   * Each mode row is a 16px check column, a medium title and a muted 12px
+   * explanation underneath; the speed settings row sits below a hairline.
+   */
   @Builder
   private modeMenu() {
-    Menu() {
-      MenuItem({ content: t('Signal only') })
-        .onClick(() => {
+    Column() {
+      this.modeRow('signal', !this.measuringSpeed(), t('Signal only'),
+        t('Nothing to set up. About 2 seconds per spot.'), () => {
           AppStore.patchSettings({ measureSpeed: false });
           AppStore.flushSettings();
+          this.modeOpen = false;
         })
-      MenuItem({ content: t('Signal and speed') })
-        .onClick(() => {
+      this.modeRow('speed', this.measuringSpeed(), t('Signal and speed'),
+        t('Needs a second computer running iperf3, wired to the router.'), () => {
           const doc: SurveyDocument | null = this.doc();
           AppStore.patchSettings({ measureSpeed: true });
           AppStore.flushSettings();
+          this.modeOpen = false;
           if (doc === null || doc.iperfServerAdrs.trim() === '') {
             AppStore.setTab(3);
           }
         })
-      MenuItem({ content: t('Speed test settings') })
-        .onClick(() => {
-          AppStore.setTab(3);
-        })
+
+      Divider()
+        .color(palette().border)
+        .margin({ top: 4, bottom: 4 })
+
+      Row({ space: 8 }) {
+        AppIcon({ path: SETTINGS_2, iconSize: 16, color: palette().mutedForeground })
+          .margin({ top: 2 })
+        Text(t('Speed test settings'))
+          .fontSize(TEXT_SM)
+          .fontColor(palette().popoverForeground)
+      }
+      .width('100%')
+      .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+      .borderRadius(4)
+      .backgroundColor(this.modeHover === 'settings' ? palette().accent : Color.Transparent)
+      .onHover((isHover: boolean) => {
+        this.modeHover = isHover ? 'settings' : '';
+      })
+      .onClick(() => {
+        this.modeOpen = false;
+        AppStore.setTab(3);
+      })
     }
+    .width(320)
+    .padding(4)
+    .alignItems(HorizontalAlign.Start)
+    .borderRadius(RADIUS_MD)
+    .borderWidth(1)
+    .borderColor(palette().border)
+  }
+
+  /** One selectable row of the measuring menu: the tick, a title, a hint. */
+  @Builder
+  private modeRow(id: string, selected: boolean, title: string, hint: string, onSelect: () => void) {
+    Row({ space: 8 }) {
+      AppIcon({ path: CHECK, iconSize: 16, color: palette().brand })
+        .margin({ top: 2 })
+        .opacity(selected ? 1 : 0)
+      Column({ space: 2 }) {
+        Text(title)
+          .fontSize(TEXT_SM)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(palette().popoverForeground)
+        Text(hint)
+          .fontSize(TEXT_XS)
+          .fontColor(palette().mutedForeground)
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Top)
+    .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+    .borderRadius(4)
+    .backgroundColor(this.modeHover === id ? palette().accent : Color.Transparent)
+    .onHover((isHover: boolean) => {
+      this.modeHover = isHover ? id : '';
+    })
+    .onClick(() => {
+      onSelect();
+    })
   }
 }
 
