@@ -130,45 +130,63 @@ export struct GithubIcon {
   }
 }
 
-/** The app's mark: a survey point under two signal arcs. */
+/**
+ * The app's mark: a house outline with the survey's heat arcs inside it, the
+ * same idea as the launcher icon (AppScope/.../foreground.png) drawn on the
+ * same 24-unit grid so the window header and the home screen agree.
+ *
+ * The arcs are three quarter circles from twelve o'clock to three o'clock,
+ * centred on the floor of the house; they are clipped by nothing because their
+ * radii are chosen to stay under the roof and inside the walls.
+ */
 @Component
 export struct BrandMark {
   @Prop iconSize: number = 24;
   @Prop color: string = '#181C25';
+  /** Kept for call-site compatibility; the mark no longer carries a dot. */
   @Prop dotColor: string = '#6D54CF';
 
   build() {
-    // Everything is a Path inside one Shape, on the same 24-unit grid as the
-    // upstream SVG. A Circle placed with position() is laid out in vp and does
-    // not share that grid, which made the dot drift away from the arcs, so the
-    // dot is a path too. The arcs must be fill-free: a '#00000000' string or
-    // fillOpacity(0) still lets ArkUI fill the path, so use Color.Transparent.
+    // Everything is a Path inside one Shape. The strokes must be fill-free: a
+    // '#00000000' string or fillOpacity(0) still lets ArkUI fill the path, so
+    // use Color.Transparent. House: apex 12,4.4; eaves at y 10.6; walls at
+    // x 3.6 and 20.4; floor at y 20.
     Shape() {
       Path()
-        .commands('M4.5 12.5a9 9 0 0 1 15 0')
+        .commands('M3.6 20 L3.6 10.6 L12 4.4 L20.4 10.6 L20.4 20 Z')
         .stroke(this.color)
-        .strokeWidth(iconStroke(1.8))
+        .strokeWidth(iconStroke(1.5))
+        .strokeLineCap(LineCapStyle.Round)
+        .strokeLineJoin(LineJoinStyle.Round)
+        .fill(Color.Transparent)
+      // strong, near the floor
+      Path()
+        .commands('M6.8 14.8 A3.6 3.6 0 0 1 10.4 18.4')
+        .stroke('#22C55E')
+        .strokeWidth(iconStroke(1.4))
         .strokeLineCap(LineCapStyle.Round)
         .fill(Color.Transparent)
       Path()
-        .commands('M8 16a4.5 4.5 0 0 1 8 0')
-        .stroke(this.color)
-        .strokeWidth(iconStroke(1.8))
+        .commands('M6.8 12.5 A5.9 5.9 0 0 1 12.7 18.4')
+        .stroke('#F7BE2F')
+        .strokeWidth(iconStroke(1.4))
         .strokeLineCap(LineCapStyle.Round)
         .fill(Color.Transparent)
-      // <circle cx="12" cy="19.5" r="2"> as a path, so it scales with the rest
+      // weak, at the rim
       Path()
-        .commands('M12 17.5a2 2 0 1 0 0 4a2 2 0 1 0 0-4')
-        .fill(this.dotColor)
-        .fillOpacity(1)
+        .commands('M6.8 10.2 A8.2 8.2 0 0 1 15.0 18.4')
+        .stroke('#F04440')
+        .strokeWidth(iconStroke(1.4))
+        .strokeLineCap(LineCapStyle.Round)
+        .fill(Color.Transparent)
     }
     .width(this.iconSize)
     .height(this.iconSize)
     // ArkUI draws the Path commands at 1 unit = 1 px and ignores the Shape's
     // viewPort, so a 24-unit path renders 24 px whatever box it sits in; the
     // scale below turns that into the requested vp size. It must scale about
-    // the TOP-LEFT corner, not the default centre: the mark only spans x 4.5
-    // to 19.5 of the 24-unit grid, so a centre-anchored scale pushed the
+    // the TOP-LEFT corner, not the default centre: the mark only spans x 3.6
+    // to 20.4 of the 24-unit grid, so a centre-anchored scale pushed the
     // glyph out of its box (measured at vp 15..32.5 instead of 28.5..43.5).
     // The sibling icons can keep the default centre because their artwork
     // fills the whole 24-unit box.
