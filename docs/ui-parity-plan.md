@@ -2465,3 +2465,92 @@ backgroundBlurStyle: BlurStyle.NONE,
    不吃 `PopupCommonOptions` 的模糊默认值，不要一起改。
 3. **深色主题的每一处新弹层都要单独验。** 这一轮是用户点到平面图下拉
    才暴露的，前面几轮深色回归只看了页面主体，没展开过弹层。
+
+---
+
+## 36. 「测量中」下拉菜单按上游重做（Round W）
+
+### 36.1 现象
+
+survey bar 上的「测量中」控件展开后，是一个系统菜单：三行裸文字
+（仅信号 / 信号与速率 / 测速设置），浅色系统底、系统高亮，跟上游完全不是一个东西，
+深色主题下也不跟随（`bindMenu` 用的是系统菜单，不吃 `PopupCommonOptions`）。
+
+### 36.2 上游实现（`page-087234d10a9579e7.js`，SurveyBar）
+
+上游是一个自绘 dropdown：
+
+```
+align="start"  sideOffset={4}
+className="z-50 w-80 max-w-[90vw] rounded-md border bg-popover
+           p-1 text-popover-foreground shadow-float"
+```
+
+每行 `eb = "flex cursor-pointer items-start gap-2 rounded-sm px-2 py-1.5
+text-sm outline-hidden data-highlighted:bg-accent"`，结构是：
+
+| 列 | 内容 |
+|---|---|
+| 16px 图标列 | `Check`（`h-4 w-4 text-brand`，未选中时 `invisible`） |
+| 文本列 | 标题 `font-medium`（14px），下方 `text-xs text-muted-foreground`（12px）说明 |
+
+两行模式之后是一条 `h-px bg-border` 分隔线，再一行
+「Speed test settings」，图标是 lucide 的 **settings-2**
+（`M14 17H5`、`M19 7h-9`、circle(17,17,r3)、circle(7,7,r3)），
+图标色 `text-muted-foreground`。
+
+文案：`Signal only` / `Nothing to set up. About 2 seconds per spot.`；
+`Signal and speed` / `Needs a second computer running iperf3, wired to the router.`
+
+### 36.3 修复
+
+`AppShell.ets` 的 `bindMenu(this.modeMenu)` 换成 `bindPopup(this.modeOpen, ...)`：
+
+```ets
+placement: Placement.BottomLeft,   // 上游 align="start"
+popupColor: palette().popover,
+backgroundBlurStyle: BlurStyle.NONE,   // 否则深色底被材质冲成浅灰
+enableArrow: false,
+radius: RADIUS_MD,                     // rounded-md = 6
+shadow: { radius: 24, color: '#181C252E', offsetX: 0, offsetY: 8 },
+```
+
+弹层本身 `.width(320).padding(4)`、1px `border`、6 圆角；两个模式行用
+`modeRow(id, selected, title, hint, onSelect)` 这个 `@Builder` 复用
+（16px `Check` 列 + 标题 + 12px 灰色说明），`Divider` 之后是设置行。
+
+顺带：
+
+- `Icons.ets` 新增 `SETTINGS_2`（lucide settings-2，两个圆用两段弧写出，
+  因为 `AppIcon` 只吃 path 命令）。
+- `I18n.ets` 补两条上游短文案的中文（`Nothing to set up. About 2 seconds
+  per spot.` / `Needs a second computer running iperf3, wired to the router.`）。
+- 悬停高亮：新增 `modeHover` 状态，行背景在命中时刷 `palette().accent`，
+  对应上游的 `data-highlighted:bg-accent`。
+
+### 36.4 验收（2in1 模拟器 127.0.0.1:5557，3120×2080 / density 1.9）
+
+编译 0 ArkTS:ERROR。弹层底色像素与上游截图逐点比对：
+
+| 主题 | 证据 | 弹层底色 | 上游同位置 | 结果 |
+|---|---|---|---|---|
+| 浅色 | `n1b.jpeg` | 白 | 白 | ✓ |
+| 深色 | `n6b.jpeg` | `28 31 38` = `#1C1F26` | `28 31 38` | 完全一致 ✓ |
+
+结构验收（`n3b.jpeg` / `n6b.jpeg`）：
+
+- 左边缘与「测量中」按钮左边缘对齐（`Placement.BottomLeft`），不再居中 ✓
+- 两行模式各为「勾选 + 粗体标题 + 灰色小字说明」两行式 ✓
+- 当前模式（信号与速率）左侧显示紫色 `Check`，另一行图标位留空 ✓
+- 分隔线之后是 settings-2 图标 + 「测速设置」 ✓
+- 点击「信号与速率」→ 标签变为「信号与速率 (192.168.31.230)」并跳到设置页（`n2b.jpeg`）✓
+
+### 36.5 教训
+
+1. **`bindMenu` 不是「菜单」的通用答案。** 上游的 dropdown 是自绘的
+   （标题 + 说明两行、勾选列、分隔线、图标行），`MenuItem` 只能放一行
+   `content`，结构上就表达不出来，只能用 `bindPopup` + 自绘。
+2. **深色主题下每换一个 `bindPopup` 都要带 `backgroundBlurStyle: NONE`。**
+   这是 §35 的结论，本轮新写的弹层同样适用，否则颜色立刻回到浅灰。
+3. **对齐方式也是样式的一部分。** 上游 `align="start"` 让弹层左缘贴住
+   触发器；`Placement.Bottom` 是居中对齐，宽弹层会明显偏右，一眼就能看出不对。
