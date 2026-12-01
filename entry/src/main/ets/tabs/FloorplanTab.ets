@@ -73,20 +73,19 @@ import { fill, t } from '../common/I18n';
 const logger = getLogger('floorplan');
 
 /**
- * A survey point's reading label, as a multiple of its marker radius.
+ * The label's em floor, in plan pixels, before the fit and zoom divisions.
  *
- * What has to match the web app is the label's weight against its dot: on the
- * upstream screenshot the ink is 0.6x the dot's diameter (18 px under a 30 px
- * dot). The web app gets there with `font / R = 1.5`, but its font size is
- * also in device pixels already, while ours is a plan-unit size that still
- * has to be converted (see `labelFont`).
- *
- * So the constant is calibrated by measurement, not by copying 1.5. At 2.5 a
- * dot 31 px across carries 19 px of ink on the 2in1 emulator — 0.61x, within
- * a pixel of the web app's 0.60x. Anything smaller (1.6 gave 0.42x) leaves
- * the percentages looking like fine print, which is the bug this fixes.
+ * These are the web app's own numbers (Floorplan.tsx `markerSizes`): 11 px
+ * minimum, 1.2% of the plan's width, and 11 CSS px at fit — whichever is
+ * largest, then divided by zoom so the label keeps its on-screen size as the
+ * plan is magnified. Note the marker radius uses the same shape with 7 /
+ * 0.8% / 9, so `font / R` is NOT a constant (1.5, 1.22 or 1.57 depending on
+ * which term binds); that is why this is a separate formula rather than a
+ * multiple of the radius.
  */
-const LABEL_EM_PER_RADIUS: number = 2.5;
+const LABEL_MIN_PLAN: number = 11;
+const LABEL_WIDTH_RATIO: number = 0.012;
+const LABEL_MIN_AT_FIT: number = 11;
 
 /** The icons a marker can have, in the order the picker shows them. */
 export const ACCESS_POINT_ICON_NAMES: string[] = ['router', 'wifi', 'tower'];
@@ -396,35 +395,37 @@ export struct FloorplanTab {
   }
 
   /**
-   * The label's em, in plan units.
+   * The label's em, in plan units — the web app's `markerSizes().font`
+   * verbatim: the largest of a floor, a share of the plan's width, and a
+   * floor expressed at fit, then divided by zoom.
    *
-   * The web app sizes a point's label from the marker radius (`markerSizes`
-   * gives `font` and `R` the same `/zoom`), so deriving it from the radius
-   * keeps the label and the dot in proportion at every zoom level. The
-   * multiple itself is in LABEL_EM_PER_RADIUS, calibrated so the rendered ink
-   * is 0.6x the dot's diameter, as it is in the web app.
+   * Verified against the running upstream Windows app: its dots are 17 px
+   * across and their percentages 8 px of ink, so the label is 0.47 of the
+   * dot — not a fixed multiple. On the 2in1 emulator `fit` is 0.585, so the
+   * fit term binds for both (11 / 0.585 vs 9 / 0.585, i.e. 18.8 vs 15.4),
+   * giving font / R = 1.22 and the same 0.43-of-dot weight on screen.
    */
   private labelPlan(): number {
-    return this.markerRadius() * LABEL_EM_PER_RADIUS;
+    const fit: number = this.fit();
+    const value: number = Math.max(LABEL_MIN_PLAN, LABEL_WIDTH_RATIO * this.measuredW,
+      LABEL_MIN_AT_FIT / (fit > 0 ? fit : 1));
+    return value / this.zoom;
   }
 
   /**
-   * The label's `ctx.font`, in device pixels.
+   * The label's `ctx.font`, ready to hand to the canvas.
    *
-   * `ctx.font` is in device pixels — not vp, and `ctx.scale()` never scales
-   * it. Measured on the 2in1 emulator: an 84px probe draws 63px of ink, the
-   * ordinary 0.75 ink/em of a sans face, whatever the transform says. So the
-   * plan-unit size has to be converted by hand, exactly like `HeatmapRender`
-   * does for its own labels.
+   * The plan unit is density-independent, so only the density is applied
+   * here. The transform's `scale` must NOT be applied: `ctx.scale()` scales
+   * the font along with everything else. Measured on the 2in1 emulator, a
+   * `36px` font under `scale = 0.585` drew a 21 px em (16 px of ink), which
+   * is the 0.43-of-dot weight the web app shows. An earlier version also
+   * multiplied by `scale` here, counting it twice and shrinking the labels
+   * by that 0.585 factor.
    */
   private labelFont(): string {
-    const device: number = Math.round(this.labelPlan() * this.canvasRatio());
+    const device: number = Math.round(this.labelPlan() * vpRatio());
     return `${device > 1 ? device : 1}px`;
-  }
-
-  /** How many device pixels one plan pixel covers, for `measureText`. */
-  private canvasRatio(): number {
-    return this.viewTransform().scale * vpRatio();
   }
 
   private redraw(): void {
@@ -490,9 +491,9 @@ export struct FloorplanTab {
       ctx.font = `600 ${this.labelFont()} sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      // measureText() answers in device pixels (the unit of ctx.font), while
-      // the chip is drawn in plan pixels, so undo the ratio.
-      const textWidth: number = ctx.measureText(text).width / this.canvasRatio();
+      // measureText() answers in the same user units `ctx.font` was given,
+      // so the density is the only difference from plan pixels.
+      const textWidth: number = ctx.measureText(text).width / vpRatio();
       const width: number = textWidth + pad * 2;
       const height: number = font * 1.25 + pad * 2;
       const top: number = point.y + labelOffset;
@@ -549,7 +550,7 @@ export struct FloorplanTab {
       ctx.font = `600 ${this.labelFont()} sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      const chipWidth: number = ctx.measureText(label).width / this.canvasRatio() + pad * 2;
+      const chipWidth: number = ctx.measureText(label).width / vpRatio() + pad * 2;
       const chipHeight: number = font * 1.25 + pad * 2;
       const top: number = ap.y + half + size * 0.25;
       ctx.fillStyle = 'rgba(20, 24, 31, 0.85)';

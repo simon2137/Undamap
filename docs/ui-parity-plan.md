@@ -1757,3 +1757,99 @@ drawAll(ctx, doc, item, asPercentage, outW*scale, outH*scale, clear=false)
 1. **"同一张图"不等于"同一段代码"。** 底图是 Image、上层是 Canvas 这个分工藏在 `HeatmapTileView` 里，新写一个视图时最容易被忘掉一半。
 2. **Canvas 的坐标系有三层：** vp、设备 px（`ctx.font` 只认这个）、以及 `ctx.scale` 的变换。任何"文字没跟着放大/变小"的问题，先查这三层哪一层没乘上。
 3. **别用组件已有的属性名做自定义方法名。** `scale`、`opacity`、`position` 这类在 `CustomComponent` 上都有同名成员，编译期才报，且报的是"不可赋值给基类同名属性"，看不出是命名冲突。
+
+---
+
+## 28. 平面图百分比字号：改用上游公式（Round O）
+
+### 28.1 问题
+
+用户指出："平面图的测点百分比字体又太大了，你自己参考本机上已经安装的上游项目来调整。"
+
+上一轮（§24）的 `LABEL_EM_PER_RADIUS = 2.5` 是**按截图比例反推**出来的常数，用户一眼看出偏大。
+
+### 28.2 拿本机运行中的上游做基准
+
+上游 Windows 版就装在本机：`D:/Program Files\WiFi Heatmapper\wifi-heatmapper.exe`（PID 11732，Electron 窗口 + `server\node.exe`）。窗口当时是最小化状态（`GetWindowRect` 返回 `-32000,-32000`），用 `ShowWindow(SW_RESTORE)` + `SetWindowPos(1600×1000 @ 60,40)` + `SetForegroundWindow` 复原后截屏 `.cache/up-win.png`。
+
+用 PIL 连通域 + 逐行墨迹统计量出上游真实尺寸：
+
+| | 绿点直径 | 百分比墨高 | 墨高 / 点径 |
+|---|---|---|---|
+| 上游 Windows 版 | 17 px | 8 px | **0.47** |
+| 本移植（修改前，2in1） | 31.5 px | 31 px | **0.97** |
+
+也就是说改之前我们的字几乎是上游的**两倍**。§24 记录的 0.60 目标，是在另一张 1642 px 宽、fit 完全不同的截图上量的，不能跨配置套用。
+
+### 28.3 根因：`font / R` 根本不是常数
+
+上游 `reference/upstream/src/components/Floorplan.tsx` 的 `markerSizes()`：
+
+```ts
+R    = Math.max(7,  0.008 * imageWidth,  9 / fit) / zoom;
+font = Math.max(11, 0.012 * imageWidth, 11 / fit) / zoom;
+```
+
+`font / R` 取决于**哪一项 max 生效**：宽度项生效时 1.5，fit 项生效时 1.22，最小值生效时 1.57。所以「标签字号 = 半径 × 常数」这个建模从根上就是错的，§24 的 2.5 只是碰巧在某种配置下凑对了。
+
+本移植的 `fit = 0.585`（画布比上游窄得多），两项 fit 都生效 → `11/9 = 1.22`。
+
+### 28.4 修法
+
+`labelPlan()` 直接照抄上游公式，不再经过半径：
+
+```ts
+const LABEL_MIN_PLAN: number = 11;
+const LABEL_WIDTH_RATIO: number = 0.012;
+const LABEL_MIN_AT_FIT: number = 11;
+
+private labelPlan(): number {
+  const fit: number = this.fit();
+  const value: number = Math.max(LABEL_MIN_PLAN, LABEL_WIDTH_RATIO * this.measuredW,
+    LABEL_MIN_AT_FIT / (fit > 0 ? fit : 1));
+  return value / this.zoom;
+}
+```
+
+### 28.5 顺带纠正 §24 的一个错误结论
+
+§24 断言"`ctx.font` 的 px 就是设备像素，与 `scale` 无关"。**这是错的**，本轮用探针证伪：
+
+| 传入 `ctx.font` | `scale` | 实测字墨高 | 反推 em | 墨 / em |
+|---|---|---|---|---|
+| `21px` | 0.585 | 9 px | 12.3 px | 0.73 |
+| `36px` | 0.585 | 16 px | 21.1 px | 0.76 |
+
+反推 em 恰好等于 `字号 × scale`，说明 `ctx.scale()` **会**缩放 `ctx.font`；墨/em 稳定在 0.73–0.76，是无衬线数字串的正常度量。
+
+§24 当年在 **identity transform**（`scale = 1`）下做 84 px 探针，看到 63 px 墨迹，就外推成"与 scale 无关"——identity 下两者本来就无法区分，这是一次无效推断。
+
+所以 `labelFont()` 只乘密度，不能再乘 `scale`：
+
+```ts
+private labelFont(): string {
+  const device: number = Math.round(this.labelPlan() * vpRatio());
+  return `${device > 1 ? device : 1}px`;
+}
+```
+
+（原先乘 `canvasRatio() = scale × density`，把 `scale` 算了两次，字被缩小 0.585 倍——这正是本轮第一次改完字反而变小的原因。`canvasRatio()` 因此不再被使用，已删除。）
+
+`measureText()` 返回的是同一套用户坐标，所以胶囊宽度换算由 `/ canvasRatio()` 改为 `/ vpRatio()`。
+
+### 28.6 验收（2in1 模拟器 127.0.0.1:5557）
+
+编译 0 ArkTS:ERROR。截图 `.cache/v30.jpeg`：
+
+| | 绿点直径 | 圆点外径（含描边） | 字墨高 | 墨 / 外径 |
+|---|---|---|---|---|
+| 上游 Windows 版 | 17 px | 19 px | 8 px | **0.42** |
+| 本移植（修复后） | 31.5 px | 37 px | 16 px | **0.43** |
+
+按圆点归一化后并排对比（`.cache/v30-cmp.png`），`80%` 的字号、字重、与圆点的相对大小一致，差异在 1 px 内。
+
+### 28.7 教训
+
+1. **能用公式就别用标定常数。** 标定值把"当时的 fit / 分辨率 / 图片宽度"一起烤进去了，换个设备就废。上游既然有显式公式，逐字移植比反推可靠得多。
+2. **"本机已安装的上游"是最强的基准。** 源码只给出意图，跑起来的程序给出结果；两者不一致时以跑起来的为准。截图取证要连窗口尺寸和缩放级别一起记。
+3. **identity transform 下的探针无法分辨「被 scale 缩放」和「不被 scale 缩放」。** 要验证这一点，必须在 `scale ≠ 1` 的条件下测。§24 的结论就是在这里翻的车。
