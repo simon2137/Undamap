@@ -14,6 +14,8 @@ It adapts to **tablet** and **2in1** devices only.
 
 ![The Floor plan tab on a tablet: the demo flat with its measurements on the plan](docs/images/tablet-floorplan.jpg)
 ![The Heat maps tab: the signal strength heat map with its legend and caption](docs/images/tablet-heatmaps.jpg)
+![The Survey points tab: every measurement with its signal, band and speed](docs/images/tablet-points.jpg)
+![The Settings tab: what to measure, the survey file, the interface language](docs/images/tablet-settings.jpg)
 
 ## Credits — this app is someone else's work, ported
 
@@ -197,8 +199,10 @@ belongs to Daniel Alder; the upstream licence is kept verbatim at
 
 仅适配**平板**和**二合一（2in1）**设备。
 
-![平板上的平面图页：示例户型和图上的测点](docs/images/tablet-floorplan.jpg)
-![热力图页：信号强度热力图，带图例和说明](docs/images/tablet-heatmaps.jpg)
+![平板上的平面图页：示例户型和图上的测点](docs/images/tablet-floorplan-zh.jpg)
+![热力图页：信号强度热力图，带图例和说明](docs/images/tablet-heatmaps-zh.jpg)
+![测点页：每个测点的信号、频段与速率](docs/images/tablet-points-zh.jpg)
+![设置页：测量内容、调查文件与界面语言](docs/images/tablet-settings-zh.jpg)
 
 ## 致谢 —— 这个应用是别人的作品，我只是移植
 
