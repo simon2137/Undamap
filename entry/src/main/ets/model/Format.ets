@@ -3,7 +3,7 @@
  * access point name matching. Ported from src/lib/utils.ts, point-label.ts,
  * access-points.ts and apName.ts.
  */
-import { AccessPoint, ApMapping, WifiResults } from './Types';
+import { AccessPoint, ApMapping, MeasuredBssid, NearbyNetwork, SurveyPoint, WifiResults } from './Types';
 
 export function toMbps(value: number): string {
   return (value / 1000000).toFixed(2);
@@ -254,6 +254,147 @@ export function apHues(bssids: (string | undefined)[], apMapping: ApMapping[] | 
     out.set(keys[i], AP_HUES[i % AP_HUES.length]);
   }
   return out;
+}
+
+/**
+ * The access points a survey heard, as the marker's panel lists them.
+ *
+ * Ported from the web app's `measured()` closure in Floorplan.tsx, which is
+ * what feeds "Measured from this access point": every BSSID that a point
+ * measured or a scan nearby heard, with the bands it was seen on, how many
+ * points measured it, how many only heard it, and the plan distance to the
+ * nearest point that heard it.
+ *
+ * Ordering is upstream's too: the marker's own names first, then nearest
+ * first, then by BSSID - so ticking one moves it to the top of the list.
+ */
+export function measuredFromMarker(
+  marker: AccessPoint,
+  points: SurveyPoint[],
+  mapping: ApMapping[] | undefined,
+): MeasuredBssid[] {
+  const trimmed: string = marker.name.trim();
+  const own: string = trimmed === '' ? 'Access point' : trimmed;
+  const byBssid = new Map<string, MeasuredBssid>();
+  const latest = new Map<string, number>();
+  const bandSets = new Map<string, Set<number>>();
+  const ssids = new Set<string>();
+  for (const point of points) {
+    if (point.wifiData.ssid !== '') {
+      ssids.add(point.wifiData.ssid);
+    }
+  }
+
+  const entry = (bssid: string, distance: number): MeasuredBssid => {
+    let found: MeasuredBssid | undefined = byBssid.get(bssid);
+    if (found === undefined) {
+      const name: string | undefined = apNameFor(bssid, mapping);
+      found = {
+        bssid: bssid,
+        ssid: '',
+        bands: [],
+        points: 0,
+        heard: 0,
+        distance: distance,
+        byPrefix: name !== undefined && !namesExactly(bssid, mapping),
+      };
+      if (name !== undefined) {
+        found.name = name;
+      }
+      byBssid.set(bssid, found);
+      latest.set(bssid, -Infinity);
+      bandSets.set(bssid, new Set<number>());
+    }
+    return found;
+  };
+
+  for (const point of points) {
+    const distance: number = Math.hypot(point.x - marker.x, point.y - marker.y);
+    const bssid: string = normalizeMacAddress(point.wifiData.bssid);
+    if (bssid !== '') {
+      const found: MeasuredBssid = entry(bssid, distance);
+      found.points++;
+      found.distance = Math.min(found.distance, distance);
+      if (point.wifiData.band !== 0) {
+        const set: Set<number> | undefined = bandSets.get(bssid);
+        if (set !== undefined) {
+          set.add(point.wifiData.band);
+        }
+      }
+      const seen: number | undefined = latest.get(bssid);
+      if ((seen === undefined || point.timestamp >= seen) && point.wifiData.ssid !== '') {
+        latest.set(bssid, point.timestamp);
+        found.ssid = point.wifiData.ssid;
+      }
+    }
+    const nearby: NearbyNetwork[] = point.nearby !== undefined ? point.nearby : [];
+    for (const scan of nearby) {
+      // only radios that either measured a point or share an SSID we saw:
+      // otherwise every phone in the building would be listed
+      if (!ssids.has(scan.ssid) && !byBssid.has(normalizeMacAddress(scan.bssid))) {
+        continue;
+      }
+      const scanned: string = normalizeMacAddress(scan.bssid);
+      const found: MeasuredBssid = entry(scanned, distance);
+      found.heard++;
+      found.distance = Math.min(found.distance, distance);
+      if (scan.band !== 0) {
+        const set: Set<number> | undefined = bandSets.get(scanned);
+        if (set !== undefined) {
+          set.add(scan.band);
+        }
+      }
+      if (found.ssid === '') {
+        found.ssid = scan.ssid;
+      }
+    }
+  }
+
+  const out: MeasuredBssid[] = [];
+  for (const found of byBssid.values()) {
+    const set: Set<number> | undefined = bandSets.get(found.bssid);
+    const bands: number[] = set !== undefined ? Array.from(set) : [];
+    bands.sort((a: number, b: number): number => a - b);
+    const copy: MeasuredBssid = {
+      bssid: found.bssid,
+      ssid: found.ssid,
+      bands: bands,
+      points: found.points,
+      heard: found.heard,
+      distance: found.distance,
+      byPrefix: found.byPrefix,
+    };
+    if (found.name !== undefined) {
+      copy.name = found.name;
+    }
+    out.push(copy);
+  }
+  out.sort((a: MeasuredBssid, b: MeasuredBssid): number => {
+    const ownA: number = a.name === own ? 1 : 0;
+    const ownB: number = b.name === own ? 1 : 0;
+    if (ownA !== ownB) {
+      return ownB - ownA;
+    }
+    if (a.distance !== b.distance) {
+      return a.distance - b.distance;
+    }
+    return a.bssid < b.bssid ? -1 : (a.bssid > b.bssid ? 1 : 0);
+  });
+  return out;
+}
+
+/** True when some mapping entry names this BSSID by its exact address. */
+function namesExactly(bssid: string, mapping: ApMapping[] | undefined): boolean {
+  if (mapping === undefined) {
+    return false;
+  }
+  const target: string = normalizeMacAddress(bssid);
+  for (const ap of mapping) {
+    if (normalizeMacAddress(ap.macAddress !== undefined ? ap.macAddress : '') === target) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** A new marker at (x, y): the first free "AP_N" id. */

@@ -113,6 +113,26 @@ export function cleanAccessPointNote(value: string): string | undefined {
   return note === '' ? undefined : note;
 }
 
+/**
+ * A marker's fields, copied one by one.
+ *
+ * ArkTS has no object spread, so every copy of an access point has to list
+ * its fields - and each such list is a chance to forget one. Use this
+ * everywhere instead of writing the literal out again: forgetting `icon`
+ * here once made the icon picker look broken, because the patch was applied
+ * to a copy that no longer had the icon in it.
+ */
+export function copyAccessPoint(ap: AccessPoint): AccessPoint {
+  const copy: AccessPoint = { id: ap.id, x: ap.x, y: ap.y, name: ap.name };
+  if (ap.note !== undefined) {
+    copy.note = ap.note;
+  }
+  if (ap.icon !== undefined) {
+    copy.icon = ap.icon;
+  }
+  return copy;
+}
+
 /** An access point's name as the UI shows it. */
 export function accessPointName(ap: AccessPoint): string {
   const name: string = ap.name.trim();

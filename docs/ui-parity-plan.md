@@ -1915,3 +1915,138 @@ private labelFont(): string {
 1. **"参数不对"和"参数根本不生效"要分开验证。** 本轮先怀疑系数，把 0.72 改成 1.44 一看纹丝不动，才转向"变换是否生效"。改动前后墨迹尺寸完全相同，是最省事的判据。
 2. **同一次变换里画一个已知图形做对照。** 蓝色方框是我特意加进同一个 `save/scale` 里的参照物，它的尺寸正确而红色的不正确，才把责任精确地钉在 `Path2D` 上，而不是 `scale`、`translate` 或 `lineWidth`。
 3. **`Path2D` 在本项目里是孤例。** 全仓只有接入点图标用它；换成原生命令后 `Path2D` 从代码里彻底消失，后续不必再为它保留心智负担。
+
+---
+
+## 30. 接入点详情面板：图标切换失效与上游样式对齐
+
+用户报告两条问题（附 386×426 截图）：
+
+1. 添加接入点后**无法成功切换设备类型**（图标）；
+2. 接入点面板的**窗口样式要参考上游项目**。
+
+### 30.1 图标切换失效的根因：`applySettingsPatch()` 丢字段
+
+图标按钮的点击路径是 `this.apIconDraft = name; this.saveAp(ap)`。`saveAp()` 在
+`FloorplanTab` 里重建整个 `AccessPoint` 对象，然后交给
+`AppStore.setAccessPoints()` → `patchSettings({ accessPoints })` →
+`applySettingsPatch()`。
+
+问题在 `applySettingsPatch()`：它为了避开 patch 与 doc 的引用共享，把每个
+`AccessPoint` 逐字段复制一份，而这份复制清单里**没有 `icon`**：
+
+```ts
+const copy: AccessPoint = { id: ap.id, x: ap.x, y: ap.y, name: ap.name };
+if (ap.note !== undefined) { copy.note = ap.note; }
+// icon 在这里被静默丢弃
+```
+
+于是每次点图标：`apIconDraft` 更新了（按钮高亮会变），`saveAp()` 也把带 icon 的
+对象传进去了，但合并进 doc 的那一份没有 icon，`redraw()` 从 doc 取数据，画出来
+的还是 router。刷新后连高亮也会退回——看起来就是"点了没用"。
+
+`saveApPositions()`（拖动标记后写回）有同样的清单，所以**拖动一下标记也会把图标
+清掉**，这条用户还没碰到，但同一个 bug。
+
+**修复**：新增 `Schema.copyAccessPoint(ap)`，作为 `AccessPoint` 的唯一逐字段复制
+入口，`icon` 与 `note` 都在里面；`cloneSurvey()`、`applySettingsPatch()`、
+`saveApPositions()` 三处全部改用它。ArkTS 没有对象展开（`{...ap}` 被禁用），
+所以这种"清单漏一项"的 bug 会反复出现——收成一个函数是唯一可靠的防法。
+
+### 30.2 面板样式：以本机安装的上游 1.0.0 为准
+
+`reference/upstream` 里是 0.10.0，**它的 `AccessPointDetails.tsx` 只有名称和备注**，
+没有图标选择器、没有 "Measured from this access point"。照它改会把功能删掉。
+本机安装的 `D:/Program Files\WiFi Heatmapper`（1.0.0）才是用户看到的那个版本，
+从它的 `server/.next-desktop/static/chunks/app/page-*.js` 里读出了压缩后的真实结构：
+
+```
+w-80 overflow-hidden rounded-lg border bg-popover shadow-float
+├ header  flex items-center gap-2 border-b px-3 py-2
+│   ├ <CurrentIcon className="h-4 w-4 shrink-0 text-brand">
+│   ├ Input  h-7 min-w-0 flex-1 px-2 py-0 text-sm font-semibold   ← 名称就在头部
+│   └ button aria-label="Close"  (X h-4 w-4)
+├ body    space-y-3 px-3 py-2.5
+│   ├ label Note (text-xs) + Textarea min-h-14 text-xs
+│   ├ div flex items-center justify-between gap-2
+│   │   ├ span Icon
+│   │   └ div role=radiogroup  flex gap-0.5 rounded-md border p-0.5
+│   │       └ button h-6 w-7 ×3，图标 h-3.5 w-3.5，选中 bg-accent text-brand
+│   └ MeasuredFromAccessPoint
+│       ├ "Measured from this access point"
+│       ├ ul max-h-44：每项 Checkbox + 等宽 BSSID + "5 GHz · SSID · 18 points"
+│       └ 说明文字 "Tick the ones it broadcasts ..."
+└ footer  flex items-center justify-between gap-2 border-t bg-muted/40 px-3 py-2
+    ├ "Drag the marker to move it."
+    └ Button ghost sm text-destructive (Trash2 h-3.5) "Remove"
+```
+
+我们原来的面板是"名称"标签 + 大输入框、图标是**带文字**的三个胶囊、宽度 288、
+没有测量列表。本轮全部按上表重做：宽度 320（`w-80`）、名称移入头部内联、图标
+改成右对齐的纯图标分段控件、补上 "Measured from this access point" 列表、底栏
+改成 "拖动标记可移动位置。" + 移除。
+
+### 30.3 顺带发现：标记图标系数是 0.68，且没有 `-k` 偏移
+
+上游 1.0.0 的 `drawAccessPointMarker()`：
+
+```js
+let c = .68 * s, m = c / 24;
+e.translate(t - c/2, a - c/2);      // 没有 -k
+e.scale(m, m); ... e.lineWidth = 2
+```
+
+而 `reference/upstream`（0.10.0）是 `size * 0.72` 加 `translate(..., -k)`。
+第 29 节按 0.10.0 做的（0.721 比例、中心偏移 −1.5），实际是旧值。本轮改为
+0.68 且去掉偏移，`FloorplanTab.drawAccessPoints()` 与
+`HeatmapRender.drawAccessPoints()` 两处同步。
+
+### 30.4 新增："Measured from this access point"
+
+上游的这段逻辑在 `Floorplan.tsx` 的 `measured()` 闭包里，是纯计算，本轮移植为
+`Format.measuredFromMarker(marker, points, mapping)`（`Types.MeasuredBssid` 承载
+结果），逐条对应：
+
+| 上游 | 我们的实现 |
+|---|---|
+| 遍历 `surveyPoints`，`distance = hypot(dx, dy)` | 同 |
+| 点的 `wifiData.bssid` 计入 `points++`，`distance = min` | 同 |
+| `band` 非 0 时进 `bandSet` | 同 |
+| `timestamp >= latest` 且 ssid 非空时更新 ssid | 同 |
+| `nearby[]` 只收 `ssids.has(ssid) || byBssid.has(bssid)` | 同（否则会把整栋楼的手机都列出来） |
+| `byPrefix = name 存在 && 没有精确匹配的 mapping 项` | 同 |
+| 排序：自己的名字优先 → 距离近 → bssid | 同 |
+
+勾选走 `AppStore.linkBssid(markerId, bssid, linked)`，对应上游 `onLinkBssid`：
+先删掉同地址的 mapping 项，`linked` 为真再追加 `{apName: 标记名, macAddress}`。
+`byPrefix` 的项不可勾（上游 `disabled` + `cursor-not-allowed opacity-70`）。
+
+### 30.5 验收（2in1 模拟器 127.0.0.1:5557）
+
+编译 0 ArkTS:ERROR。截图 `.cache/q4-p.png` / `.cache/q5-p.png` / `.cache/qc-p.png`：
+
+| 项目 | 结果 |
+|---|---|
+| 面板宽度 | 320 vp（上游 `w-80`） |
+| 头部 | 图标 + 内联名称输入框 + 关闭，底部分隔线 ✓ |
+| 图标分段控件 | 右对齐，三个纯图标按钮 28×24，选中底色 + 品牌色 ✓ |
+| 点 wifi | 按钮高亮 + 头部图标变 wifi + **画布标记同步变 wifi** ✓ |
+| 点 tower | 同上，且关闭面板再打开仍是 tower（**已持久化**）✓ |
+| 备注 | 56 px（上游 `min-h-14`）✓ |
+| 测量列表 | `9E-05-D6-96-E8-30` / `5 GHz · Demo Network · 18 个点` ✓ |
+| 勾选 | 复选框打勾，`Demo_flat.png.json` 里写入 `"apMapping": [{apName:"Access point", macAddress:"9e05d696e830"}]` ✓ |
+| 底栏 | "拖动标记可移动位置。" + 移除按钮，`bg-muted/40` ✓ |
+
+### 30.6 教训
+
+1. **"点了没用"要分三层看：状态有没有变、数据有没有落、视图有没有重绘。** 本轮
+   按钮高亮变了（状态层 OK）、`saveAp` 也跑了（调用层 OK），但落盘的那份数据少
+   一个字段（数据层挂了）。把三层分开看，比盯着 UI 猜快得多。
+2. **`reference/` 里的上游源码不一定是用户装的版本。** 0.10.0 与 1.0.0 的接入点
+   面板差异很大（1.0.0 才加了图标和测量列表）。装好的 Electron 应用里
+   `.next-desktop/static/chunks/` 的压缩包是可靠的"用户实际看到什么"的证据源。
+3. **ArkTS 禁用对象展开，逐字段复制就是一类常驻 bug。** 出现第二处同样的清单时
+   就该抽函数，而不是复制粘贴第三遍。
+4. **`ForEach` 的 key 决定 builder 是否重跑。** 复选框的 `checked` 依赖 `apMapping`，
+   但 key 只用 `bssid` 时，key 不变 → builder 不重跑 → 框画出来还是空的（尽管
+   数据已经写对了）。把勾选状态编进 key（`bssid:1/0`）才刷新。

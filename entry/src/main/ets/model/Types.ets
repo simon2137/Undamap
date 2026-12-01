@@ -96,6 +96,30 @@ export interface ApMapping {
   macAddress: string;
 }
 
+/**
+ * One access point radio as the marker's panel lists it: what the survey
+ * heard, how far the nearest point that heard it is from the marker, and
+ * which name it currently answers to. Built by measuredFromMarker().
+ */
+export interface MeasuredBssid {
+  /** 12 lower-case hex digits */
+  bssid: string;
+  /** the SSID last seen on it, "" when none was recorded */
+  ssid: string;
+  /** the bands it was heard on, ascending */
+  bands: number[];
+  /** survey points that measured it */
+  points: number;
+  /** survey points whose scan heard it but did not measure it */
+  heard: number;
+  /** plan distance from the marker to the nearest point that heard it */
+  distance: number;
+  /** the name apMapping gives it, undefined when none matches */
+  name?: string;
+  /** true when a prefix rule names it rather than an exact address */
+  byPrefix: boolean;
+}
+
 /** SurveyPoint - all the information we have about a particular location. */
 export interface SurveyPoint {
   x: number;

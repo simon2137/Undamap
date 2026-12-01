@@ -8,6 +8,7 @@
 import { resourceManager } from '@kit.LocalizationKit';
 import {
   AccessPoint,
+  ApMapping,
   AppStatus,
   CopyPart,
   HeatmapScale,
@@ -30,6 +31,8 @@ import {
   cloneSurvey,
 } from '../model/SurveyOps';
 import { defaultSurvey } from '../model/Defaults';
+import { accessPointName } from '../model/Schema';
+import { normalizeMacAddress } from '../model/Format';
 
 export const DEFAULT_FLOORPLAN: string = 'Demo flat.png';
 /** Settings changes are merged and written this long after the last one. */
@@ -325,6 +328,44 @@ export class AppStore {
 
   static setAccessPoints(aps: AccessPoint[]): void {
     AppStore.patchSettings({ accessPoints: aps });
+    AppStore.flushSettings();
+  }
+
+  /**
+   * Tick or untick the radio a marker answers to, which is the web app's
+   * `onLinkBssid`: the name goes into apMapping, so every point on that
+   * radio starts showing the marker's name instead of its MAC address.
+   *
+   * Upstream removes any mapping for the same address first, so ticking a
+   * radio twice leaves one entry, and unticking removes it again. Prefix
+   * rules are left alone - they are Settings' business, not a marker's.
+   */
+  static linkBssid(markerId: string, bssid: string, linked: boolean): void {
+    const doc: SurveyDocument | null = AppStore.doc;
+    if (doc === null) {
+      return;
+    }
+    let marker: AccessPoint | null = null;
+    for (const ap of doc.accessPoints) {
+      if (ap.id === markerId) {
+        marker = ap;
+      }
+    }
+    if (marker === null) {
+      return;
+    }
+    const name: string = accessPointName(marker);
+    const target: string = normalizeMacAddress(bssid);
+    const mapping: ApMapping[] = [];
+    for (const existing of doc.apMapping) {
+      if (normalizeMacAddress(existing.macAddress.trim()) !== target) {
+        mapping.push({ apName: existing.apName, macAddress: existing.macAddress });
+      }
+    }
+    if (linked) {
+      mapping.push({ apName: name, macAddress: target });
+    }
+    AppStore.patchSettings({ apMapping: mapping });
     AppStore.flushSettings();
   }
 

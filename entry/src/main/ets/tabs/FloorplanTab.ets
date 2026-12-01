@@ -11,6 +11,7 @@ import {
   AccessPoint,
   AccessPointIcon,
   IperfTestProperty,
+  MeasuredBssid,
   NearbyNetwork,
   SurveyDocument,
   SurveyPoint,
@@ -19,6 +20,7 @@ import {
 import { SurveyPointPatch } from '../model/Types';
 import {
   AppButton,
+  AppCheckbox,
   AppInput,
   AppSwitch,
   AppIcon,
@@ -31,6 +33,7 @@ import {
   palette,
   vpRatio,
 } from '../components/Ui';
+import { RADIUS_MD, RADIUS_SM } from '../common/Theme';
 import { getColorAt, Rgba, rgbaToString } from '../heatmap/Gradient';
 import { strokeAccessPointIcon } from '../common/LucideIcons';
 import {
@@ -41,8 +44,10 @@ import {
   MAXIMIZE,
   MOUSE_POINTER_CLICK,
   CHEVRON_DOWN,
+  RADIO_TOWER,
   ROUTER,
   TRASH_2,
+  WIFI,
   X,
   ZOOM_IN,
   ZOOM_OUT,
@@ -51,6 +56,7 @@ import {
   accessPointName as apDisplayName,
   cleanAccessPointNote,
   cleanPointLabel,
+  copyAccessPoint,
 } from '../model/Schema';
 import {
   AP_HUES,
@@ -59,6 +65,7 @@ import {
   formatDateTime,
   formatMacAddress,
   formatZoom,
+  measuredFromMarker,
   newAccessPoint,
   pointName,
   snrOf,
@@ -90,18 +97,6 @@ const LABEL_MIN_AT_FIT: number = 11;
 
 /** The icons a marker can have, in the order the picker shows them. */
 export const ACCESS_POINT_ICON_NAMES: string[] = ['router', 'wifi', 'tower'];
-
-/** "Router", "Mesh node or extender", "Outdoor access point". */
-export function accessPointIconLabel(icon: AccessPointIcon | undefined): string {
-  switch (icon) {
-    case 'wifi':
-      return t('Mesh node or extender');
-    case 'tower':
-      return t('Outdoor access point');
-    default:
-      return t('Router');
-  }
-}
 
 /** Enough measurements for a good map; the next-step hint stops there. */
 const AP_NOTE_ID: string = 'ap-note-field';
@@ -501,10 +496,13 @@ export struct FloorplanTab {
       // a path stroked from `new Path2D(d)` lands at the untransformed
       // origin at its written size (18 px, top-left, whatever k is). See
       // common/LucideIcons.ets.
-      const icon: number = size * 0.72;
+      // 0.68 of the badge, and no downward nudge: upstream 1.0.0's
+      // drawAccessPointMarker() (the 0.10.0 source in reference/ still had
+      // 0.72 and a -k offset, which is not what the shipped app draws).
+      const icon: number = size * 0.68;
       const k: number = icon / 24;
       ctx.save();
-      ctx.translate(ap.x - icon / 2, ap.y - icon / 2 - k);
+      ctx.translate(ap.x - icon / 2, ap.y - icon / 2);
       ctx.scale(k, k);
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 2;
@@ -1226,19 +1224,66 @@ export struct FloorplanTab {
     .position(this.popupPosition(point.x, point.y))
   }
 
+  /** The lucide drawing for a marker icon, as AppIcon wants it. */
+  private apIconPath(icon: AccessPointIcon | undefined): string {
+    switch (icon) {
+      case 'wifi':
+        return WIFI;
+      case 'tower':
+        return RADIO_TOWER;
+      default:
+        return ROUTER;
+    }
+  }
+
+  /**
+   * The marker's panel, laid out as the web app's AccessPointDetails is
+   * (w-80, rounded-lg, overflow-hidden, bg-popover, shadow-float):
+   *
+   *   header   [icon] [name input ..............] [x]   border-b, px-3 py-2
+   *   body     Note / textarea
+   *            Icon ................. [router][wifi][tower]  (right aligned)
+   *            Measured from this access point
+   *              [ ] 9E-05-D6-96-E8-30
+   *                  5 GHz / Demo Network / 18 points
+   *   footer   Drag the marker to move it.        [Remove]  border-t, bg-muted/40
+   *
+   * The name is edited in the header, not under a "Name" label, and the icon
+   * picker is a right-aligned segmented control of three glyph buttons: the
+   * two things that most made ours look unlike the app it copies.
+   */
   @Builder
   private apDetails(ap: AccessPoint) {
     Column() {
+      // ---- header: icon, name input, close ----
       Row({ space: 8 }) {
-        AppIcon({ path: ROUTER, iconSize: 16, color: palette().foreground })
-        Text(t('Access point'))
+        AppIcon({ path: this.apIconPath(ap.icon), iconSize: 16, color: palette().brand })
+          .flexShrink(0)
+        TextInput({ text: this.apNameDraft, placeholder: t('Access point') })
+          .height(28)
+          .layoutWeight(1)
           .fontSize(TEXT_SM)
           .fontWeight(FontWeight.Medium)
           .fontColor(palette().foreground)
-          .layoutWeight(1)
+          .placeholderColor(palette().mutedForeground)
+          .backgroundColor(palette().background)
+          .borderRadius(RADIUS_SM)
+          .borderWidth(1)
+          .borderColor(palette().input)
+          // upstream's `h-7 ... px-2 py-0`: no vertical padding at all, or
+          // the 14px text sits off-centre and its cap line is clipped
+          .padding({ left: 8, right: 8, top: 0, bottom: 0 })
+          .maxLength(60)
+          .onChange((value: string) => {
+            this.apNameDraft = value;
+            this.scheduleApSave(ap);
+          })
+          .onSubmit(() => {
+            this.flushApSave(ap);
+          })
         IconButton({
           path: X,
-          buttonSize: 24,
+          buttonSize: 22,
           iconSize: 14,
           color: palette().mutedForeground,
           onTap: () => {
@@ -1250,54 +1295,24 @@ export struct FloorplanTab {
       .padding({ left: 12, right: 8, top: 8, bottom: 8 })
       .border({ width: { bottom: 1 }, color: palette().border })
 
-      Column({ space: 8 }) {
-        Text(t('Name'))
-          .fontSize(TEXT_XS)
-          .fontColor(palette().mutedForeground)
-        AppInput({
-          text: this.apNameDraft,
-          placeholder: t('Access point'),
-          onChanged: (value: string) => {
-            this.apNameDraft = value;
-            this.scheduleApSave(ap);
-          },
-          onSubmit: () => {
-            this.flushApSave(ap);
-          },
-        })
-        Text(t('Icon'))
-          .fontSize(TEXT_XS)
-          .fontColor(palette().mutedForeground)
-        Row({ space: 4 }) {
-          ForEach(ACCESS_POINT_ICON_NAMES, (name: string) => {
-            Text(accessPointIconLabel(name as AccessPointIcon))
-              .fontSize(TEXT_XS)
-              .fontColor(this.apIconDraft === name ? palette().foreground : palette().mutedForeground)
-              .fontWeight(this.apIconDraft === name ? FontWeight.Medium : FontWeight.Normal)
-              .padding({ left: 8, right: 8, top: 2, bottom: 2 })
-              .borderRadius(6)
-              .borderWidth(1)
-              .borderColor(this.apIconDraft === name ? palette().brand : palette().border)
-              .backgroundColor(this.apIconDraft === name ? palette().brandSoft : palette().surface)
-              .onClick(() => {
-                this.apIconDraft = name;
-                this.scheduleApSave(ap);
-              })
-          }, (name: string) => name)
-        }
-        .width('100%')
+      // ---- body ----
+      Column({ space: 6 }) {
         Text(t('Note'))
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
         TextArea({ text: this.apNoteDraft, placeholder: t('Model, height, which way the antennas point') })
           .id(AP_NOTE_ID)
           .focusable(true)
-          .height(72)
-          .fontSize(TEXT_SM)
-          .backgroundColor(palette().surface)
-          .borderRadius(6)
+          // upstream `min-h-14` = 56px
+          .height(56)
+          .fontSize(TEXT_XS)
+          .fontColor(palette().foreground)
+          .placeholderColor(palette().mutedForeground)
+          .backgroundColor(palette().background)
+          .borderRadius(RADIUS_MD)
           .borderWidth(1)
           .borderColor(palette().input)
+          .padding(8)
           .onChange((value: string) => {
             this.apNoteDraft = value;
             this.scheduleApSave(ap);
@@ -1308,21 +1323,58 @@ export struct FloorplanTab {
           .onClick(() => {
             focusControl.requestFocus(AP_NOTE_ID);
           })
-        Text(`x ${this.apX}, y ${this.apY}`)
-          .fontSize(TEXT_XS)
-          .fontColor(palette().mutedForeground)
-        Text(t('Drag the marker to move it. It does not change the heat maps.'))
-          .fontSize(TEXT_XS)
-          .fontColor(palette().mutedForeground)
+
+        // "Icon" on the left, the three glyph buttons on the right: upstream
+        // `flex items-center justify-between gap-2` with a radiogroup that is
+        // `flex gap-0.5 rounded-md border p-0.5`, each button h-6 w-7.
+        Row() {
+          Text(t('Icon'))
+            .fontSize(TEXT_XS)
+            .fontColor(palette().mutedForeground)
+          Blank()
+          Row({ space: 2 }) {
+            ForEach(ACCESS_POINT_ICON_NAMES, (name: string) => {
+              Row() {
+                AppIcon({
+                  path: this.apIconPath(name as AccessPointIcon),
+                  iconSize: 14,
+                  color: this.apIconDraft === name ? palette().brand : palette().mutedForeground,
+                })
+              }
+              .width(28)
+              .height(24)
+              .justifyContent(FlexAlign.Center)
+              .borderRadius(RADIUS_SM)
+              .backgroundColor(this.apIconDraft === name ? palette().accent : '#00000000')
+              .onClick(() => {
+                this.apIconDraft = name;
+                this.saveAp(ap);
+              })
+            }, (name: string) => name)
+          }
+          .padding(2)
+          .borderRadius(RADIUS_MD)
+          .borderWidth(1)
+          .borderColor(palette().border)
+        }
+        .width('100%')
+        .margin({ top: 2 })
+
+        // ---- measured radios ----
+        this.apMeasuredList(ap)
       }
       .alignItems(HorizontalAlign.Start)
       .width('100%')
-      .padding(12)
+      .padding({ left: 12, right: 12, top: 10, bottom: 10 })
 
+      // ---- footer ----
       Row() {
+        Text(t('Drag the marker to move it.'))
+          .fontSize(TEXT_XS)
+          .fontColor(palette().mutedForeground)
         Blank()
         AppButton({
-          label: t('Delete'),
+          label: t('Remove'),
           variant: 'ghost',
           small: true,
           iconPath: TRASH_2,
@@ -1332,15 +1384,128 @@ export struct FloorplanTab {
         })
       }
       .width('100%')
-      .padding({ right: 8, bottom: 6 })
+      .padding({ left: 12, right: 8, top: 6, bottom: 6 })
+      .border({ width: { top: 1 }, color: palette().border })
+      .backgroundColor(withAlphaString(palette().muted, 0.4))
     }
-    .width(288)
+    .width(320)
     .borderRadius(12)
+    .clip(true)
     .backgroundColor(palette().popover)
     .borderWidth(1)
     .borderColor(palette().border)
     .shadow({ radius: 16, color: '#33000000', offsetY: 4 })
-    .position(this.popupPosition(ap.x, ap.y))
+    .position(this.popupPosition(ap.x, ap.y, 320, 460))
+  }
+
+  /**
+   * "Measured from this access point": the radios the survey heard, each a
+   * tick box that puts the marker's name on that radio (apMapping), so its
+   * points stop showing a MAC address.
+   */
+  @Builder
+  private apMeasuredList(ap: AccessPoint) {
+    Column({ space: 4 }) {
+      Text(t('Measured from this access point'))
+        .fontSize(TEXT_XS)
+        .fontColor(palette().mutedForeground)
+        .margin({ top: 4 })
+      if (this.measuredFor(ap).length === 0) {
+        Text(t('Measure a few spots first. The access points they connect to are listed here, nearest first.'))
+          .fontSize(TEXT_XS)
+          .fontColor(palette().mutedForeground)
+      } else {
+        Scroll() {
+          Column() {
+            ForEach(this.measuredFor(ap), (m: MeasuredBssid) => {
+              Row({ space: 8 }) {
+                AppCheckbox({
+                  checked: m.name === apDisplayName(ap),
+                  disabled: m.byPrefix,
+                  onToggle: (value: boolean) => {
+                    AppStore.linkBssid(ap.id, m.bssid, value);
+                  },
+                })
+                Column({ space: 1 }) {
+                  Text(formatMacAddress(m.bssid))
+                    .fontSize(TEXT_XS)
+                    .fontFamily('monospace')
+                    .fontColor(palette().foreground)
+                    .width('100%')
+                  Text(this.measuredDetail(m, ap))
+                    .fontSize(TEXT_XS)
+                    .fontColor(palette().mutedForeground)
+                    .width('100%')
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Top)
+              .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+              .borderRadius(RADIUS_SM)
+              .opacity(m.byPrefix ? 0.7 : 1)
+              .onClick(() => {
+                if (!m.byPrefix) {
+                  AppStore.linkBssid(ap.id, m.bssid, m.name !== apDisplayName(ap));
+                }
+              })
+            // The key carries the tick state: ForEach does not re-run an
+            // item's builder while its key is unchanged, so keying on the
+            // BSSID alone left the box drawn empty after a tick even though
+            // apMapping had been written.
+            }, (m: MeasuredBssid) => `${m.bssid}:${m.name === apDisplayName(ap) ? '1' : '0'}`)
+          }
+          .width('100%')
+        }
+        .constraintSize({ maxHeight: 176 })
+        .scrollBar(BarState.Off)
+        .width('100%')
+
+        Text(t('Tick the ones it broadcasts (often one per band). Their points then show the marker name instead of a MAC address.'))
+          .fontSize(TEXT_XS)
+          .fontColor(palette().mutedForeground)
+      }
+    }
+    .alignItems(HorizontalAlign.Start)
+    .width('100%')
+  }
+
+  /** "5 GHz / Demo Network / 18 points", as upstream joins them. */
+  private measuredDetail(m: MeasuredBssid, ap: AccessPoint): string {
+    const parts: string[] = [];
+    if (m.bands.length > 0) {
+      const bands: string[] = [];
+      for (const band of m.bands) {
+        bands.push(`${band}`);
+      }
+      parts.push(`${bands.join(' / ')} GHz`);
+    }
+    if (m.ssid !== '') {
+      parts.push(m.ssid);
+    }
+    if (m.points !== 0 || m.heard === 0) {
+      parts.push(m.points === 1 ? t('1 point') : fill(t('{n} points'), { 'n': `${m.points}` }));
+    } else {
+      parts.push(m.heard === 1
+        ? t('in range at 1 point')
+        : fill(t('in range at {n} points'), { 'n': `${m.heard}` }));
+    }
+    if (m.name !== undefined && m.name !== apDisplayName(ap)) {
+      parts.push(fill(t('now {name}'), { 'name': m.name }));
+    }
+    return parts.join(' \u00b7 ');
+  }
+
+  /** The radios to list for a marker, nearest first. */
+  private measuredFor(ap: AccessPoint): MeasuredBssid[] {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return [];
+    }
+    return measuredFromMarker(ap, doc.surveyPoints, doc.apMapping);
   }
 
   @Builder
@@ -1385,15 +1550,21 @@ export struct FloorplanTab {
     return t('not available');
   }
 
-  private popupPosition(imageX: number, imageY: number): Position {
+  /**
+   * Where a details popup sits beside a marker. `popupWidth` and `popupHeight`
+   * are the panel's own size: the point details is 288 wide, the access point
+   * panel 320 (upstream's `w-80`), so one shared default would push the wider
+   * one off the right edge of the plan.
+   */
+  private popupPosition(imageX: number, imageY: number, popupWidth: number = 288,
+    popupHeight: number = 260): Position {
     const at: number[] = this.toFrame(imageX, imageY);
     const px: number = Math.min(Math.max(0, at[0]), this.frameW);
     const py: number = Math.min(Math.max(0, at[1]), this.frameH);
     const gap: number = 14;
-    const popupWidth: number = 288;
     const flipX: boolean = px + gap + popupWidth > this.frameW && px - gap - popupWidth >= 0;
     const left: number = flipX ? px - gap - popupWidth : px + gap;
-    const top: number = Math.min(Math.max(8, py - 40), Math.max(8, this.frameH - 260));
+    const top: number = Math.min(Math.max(8, py - 40), Math.max(8, this.frameH - popupHeight));
     return { x: left, y: top };
   }
 
@@ -1469,11 +1640,7 @@ export struct FloorplanTab {
     }
     const aps: AccessPoint[] = [];
     for (const ap of doc.accessPoints) {
-      const copy: AccessPoint = { id: ap.id, x: ap.x, y: ap.y, name: ap.name };
-      if (ap.note !== undefined) {
-        copy.note = ap.note;
-      }
-      aps.push(copy);
+      aps.push(copyAccessPoint(ap));
     }
     AppStore.setAccessPoints(aps);
   }

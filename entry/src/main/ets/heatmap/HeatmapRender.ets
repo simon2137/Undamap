@@ -603,10 +603,13 @@ export class HeatmapRender {
       ctx.lineWidth = size * 0.08;
       ctx.strokeStyle = '#ffffff';
       ctx.stroke();
-      const icon: number = size * 0.72;
+      // 0.68 of the badge, with no downward nudge: upstream 1.0.0's
+      // drawAccessPointMarker() (reference/ holds 0.10.0, which still had
+      // 0.72 and a -k offset, and is not what the shipped app draws).
+      const icon: number = size * 0.68;
       const k: number = icon / 24;
       ctx.save();
-      ctx.translate(x - icon / 2, y - icon / 2 - k);
+      ctx.translate(x - icon / 2, y - icon / 2);
       ctx.scale(k, k);
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 2;

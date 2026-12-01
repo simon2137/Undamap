@@ -20,6 +20,7 @@ import {
   SurveyPoint,
   SurveyPointPatch,
 } from './Types';
+import { copyAccessPoint } from './Schema';
 
 /** What "Copy settings from…" can copy from one survey to another. */
 export function copyPartKeys(part: CopyPart): string[] {
@@ -64,14 +65,7 @@ export function cloneSurvey(doc: SurveyDocument): SurveyDocument {
   }
   const aps: AccessPoint[] = [];
   for (const ap of doc.accessPoints) {
-    const copy: AccessPoint = { id: ap.id, x: ap.x, y: ap.y, name: ap.name };
-    if (ap.note !== undefined) {
-      copy.note = ap.note;
-    }
-    if (ap.icon !== undefined) {
-      copy.icon = ap.icon;
-    }
-    aps.push(copy);
+    aps.push(copyAccessPoint(ap));
   }
   const gradient: Record<string, string> = {};
   for (const key of Object.keys(doc.gradient)) {
@@ -211,11 +205,7 @@ export function applySettingsPatch(survey: SurveyDocument, patch: SettingsPatch)
   if (patch.accessPoints !== undefined) {
     const aps: AccessPoint[] = [];
     for (const ap of patch.accessPoints) {
-      const copy: AccessPoint = { id: ap.id, x: ap.x, y: ap.y, name: ap.name };
-      if (ap.note !== undefined) {
-        copy.note = ap.note;
-      }
-      aps.push(copy);
+      aps.push(copyAccessPoint(ap));
     }
     next.accessPoints = aps;
   }

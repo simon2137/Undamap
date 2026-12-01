@@ -186,6 +186,20 @@ export const ROUTER: string = 'M4 14L20 14A2 2 0 0 1 22 16L22 20A2 2 0 0 1 20 22
   + 'M6.01 18H6 M10.01 18H10 M15 10v4 '
   + 'M17.84 7.17a4 4 0 0 0-5.66 0 M20.66 4.34a8 8 0 0 0-11.31 0';
 
+/**
+ * The other two marker icons, verbatim from lucide 1.63.0 as the web app's
+ * ACCESS_POINT_ICONS carries them (read out of the shipped 1.0.0 bundle):
+ * "wifi" for a mesh node, "radio-tower" for an outdoor access point. The
+ * picker shows the same three drawings it does.
+ */
+export const WIFI: string = 'M12 20h.01 M2 8.82a15 15 0 0 1 20 0 '
+  + 'M5 12.859a10 10 0 0 1 14 0 M8.5 16.429a5 5 0 0 1 7 0';
+
+export const RADIO_TOWER: string = 'M4.9 16.1C1 12.2 1 5.8 4.9 1.9 '
+  + 'M7.8 4.7a6.14 6.14 0 0 0-.8 7.5 M10 9a2 2 0 1 0 4 0a2 2 0 1 0-4 0 '
+  + 'M16.2 4.8c2 2 2.26 5.11.8 7.47 M19.1 1.9a9.96 9.96 0 0 1 0 14.1 '
+  + 'M9.5 18h5 m8 22 4-11 4 11';
+
 /** lucide's FlaskConical, "Add sample points" (mock mode). */
 export const FLASK_CONICAL: string = 'M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6'
   + 'a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2 M6.453 15h11.094 M8.5 2h7';
