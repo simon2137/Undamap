@@ -41,14 +41,28 @@ interface Rgba {
   a: number;
 }
 
-/** One colour stop, as the editor shows it. */
-interface GradientStop {
+/**
+ * One colour stop, as the editor shows it.
+ *
+ * `@Observed` because the rows are keyed by index (§31): a keyed ForEach does
+ * not push new `@Prop` values into a child whose key is unchanged, so the row
+ * has to observe the stop object itself, which `@ObjectLink` does.
+ */
+@Observed
+class GradientStop {
   position: number;
   /** the saved "rgba(r, g, b, a)" value */
   colour: string;
   opacity: number;
   /** the same colour as "#RRGGBB" */
   hex: string;
+
+  constructor(position: number, colour: string, opacity: number, hex: string) {
+    this.position = position;
+    this.colour = colour;
+    this.opacity = opacity;
+    this.hex = hex;
+  }
 }
 
 function clampByte(value: number): number {
@@ -125,13 +139,7 @@ function sortedStops(gradient: Record<string, string>): GradientStop[] {
     }
     const colour: string = gradient[key];
     const rgba: Rgba = parseColour(colour);
-    const stop: GradientStop = {
-      position: position,
-      colour: colour,
-      opacity: rgba.a,
-      hex: rgbaToHex(rgba),
-    };
-    stops.push(stop);
+    stops.push(new GradientStop(position, colour, rgba.a, rgbaToHex(rgba)));
   }
   stops.sort((a: GradientStop, b: GradientStop): number => a.position - b.position);
   return stops;
@@ -236,10 +244,7 @@ export struct GradientEditor {
       Column({ space: 8 }) {
         ForEach(this.stops, (stop: GradientStop, index: number) => {
           GradientStopRow({
-            stopPosition: stop.position,
-            stopColour: stop.colour,
-            stopHex: stop.hex,
-            stopOpacity: stop.opacity,
+            stop: stop,
             canRemove: this.stops.length > 2,
             onPosition: (value: number) => {
               this.replaceStop(stop.position, value, stop.colour);
@@ -254,7 +259,7 @@ export struct GradientEditor {
               this.removeStop(stop.position);
             },
           })
-        }, (stop: GradientStop, index: number) => `${stop.position}|${stop.colour}|${stop.opacity}`)
+        }, (stop: GradientStop, index: number) => `${index}`)
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
@@ -352,9 +357,30 @@ export struct GradientEditor {
     this.commit(defaultGradient());
   }
 
-  /** Re-read our own rows from a new gradient, then tell the page. */
+  /**
+   * Re-read our own rows from a new gradient, then tell the page.
+   *
+   * The rows are keyed by index (§31) and each one holds an `@ObjectLink` to a
+   * `GradientStop`, so the objects have to survive the update: replacing the
+   * array with fresh ones would leave every row observing an orphan. The stops
+   * are therefore reused by index and their fields written in place.
+   */
   private commit(gradient: Record<string, string>): void {
-    this.stops = sortedStops(gradient);
+    const next: GradientStop[] = sortedStops(gradient);
+    const merged: GradientStop[] = [];
+    for (let i = 0; i < next.length; i++) {
+      const existing: GradientStop | undefined = this.stops[i];
+      if (existing === undefined) {
+        merged.push(next[i]);
+      } else {
+        existing.position = next[i].position;
+        existing.colour = next[i].colour;
+        existing.opacity = next[i].opacity;
+        existing.hex = next[i].hex;
+        merged.push(existing);
+      }
+    }
+    this.stops = merged;
     this.onChange(gradient);
   }
 }
@@ -366,10 +392,14 @@ export struct GradientEditor {
  */
 @Component
 struct GradientStopRow {
-  @Prop stopPosition: number = 0;
-  @Prop stopColour: string = '';
-  @Prop stopHex: string = '#000000';
-  @Prop stopOpacity: number = 1;
+  /**
+   * The stop this row edits. `@ObjectLink` rather than four `@Prop`s because the
+   * parent keys these rows by index (§31): a keyed ForEach does not re-push
+   * props into a child whose key did not change, so a `@Prop` would keep the
+   * colour it had when the row first appeared and the swatch would stay stale.
+   * Observing the object itself sidesteps that.
+   */
+  @ObjectLink @Watch('syncDrafts') stop: GradientStop;
   @Prop canRemove: boolean = true;
 
   onPosition: (value: number) => void = () => {};
@@ -379,10 +409,21 @@ struct GradientStopRow {
 
   @State private positionDraft: string = '';
   @State private opacityDraft: string = '';
+  /** which box the caret is in, so a re-seed does not rewrite it mid-edit */
+  private editingPosition: boolean = false;
+  private editingOpacity: boolean = false;
 
   aboutToAppear(): void {
-    this.positionDraft = formatStop(this.stopPosition);
-    this.opacityDraft = formatStop(this.stopOpacity);
+    this.syncDrafts();
+  }
+
+  private syncDrafts(): void {
+    if (!this.editingPosition) {
+      this.positionDraft = formatStop(this.stop.position);
+    }
+    if (!this.editingOpacity) {
+      this.opacityDraft = formatStop(this.stop.opacity);
+    }
   }
 
   build() {
@@ -404,19 +445,23 @@ struct GradientStopRow {
           if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
             return;
           }
-          if (Math.abs(parsed - this.stopPosition) < 0.0001) {
+          if (Math.abs(parsed - this.stop.position) < 0.0001) {
             return;
           }
           this.onPosition(parsed);
         })
+        .onFocus(() => {
+          this.editingPosition = true;
+        })
         .onBlur(() => {
-          this.positionDraft = formatStop(this.stopPosition);
+          this.editingPosition = false;
+          this.positionDraft = formatStop(this.stop.position);
         })
 
       // The web puts `<input type="color">` here - the swatch that opens the
       // picker - not a swatch plus a hex text field.
       ColorField({
-        hex: this.stopHex,
+        hex: this.stop.hex,
         label: t('Stop colour'),
         onPick: (hex: string) => {
           this.onColour(hex);
@@ -441,18 +486,22 @@ struct GradientStopRow {
           if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
             return;
           }
-          if (Math.abs(parsed - this.stopOpacity) < 0.0001) {
+          if (Math.abs(parsed - this.stop.opacity) < 0.0001) {
             return;
           }
           this.onOpacity(parsed);
         })
+        .onFocus(() => {
+          this.editingOpacity = true;
+        })
         .onBlur(() => {
-          this.opacityDraft = formatStop(this.stopOpacity);
+          this.editingOpacity = false;
+          this.opacityDraft = formatStop(this.stop.opacity);
         })
 
       Text(fill(t('{percent}% signal, about {dbm} dBm'), {
-        'percent': String(Math.round(this.stopPosition * 100)),
-        'dbm': String(percentageToRssi(this.stopPosition * 100)),
+        'percent': String(Math.round(this.stop.position * 100)),
+        'dbm': String(percentageToRssi(this.stop.position * 100)),
       }))
         .fontSize(TEXT_XS)
         .fontColor(palette().mutedForeground)

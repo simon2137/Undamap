@@ -2050,3 +2050,111 @@ e.scale(m, m); ... e.lineWidth = 2
 4. **`ForEach` 的 key 决定 builder 是否重跑。** 复选框的 `checked` 依赖 `apMapping`，
    但 key 只用 `bssid` 时，key 不变 → builder 不重跑 → 框画出来还是空的（尽管
    数据已经写对了）。把勾选状态编进 key（`bssid:1/0`）才刷新。
+
+---
+
+## 31. 热力图调色盘：色标选色失效（Round R）
+
+**现象**（用户 2026-12-01 13:29）："热力图颜色的调色盘无法正确的选择颜色"。
+
+打开"热力图颜色" → 点某个色标 → 弹出色板 → 点色板，色标颜色变成纯黑或纯白，
+且弹窗随即消失，根本没法选色。
+
+### 31.1 根因一：`ForEach` 的 key 含颜色，选色即销毁整行
+
+`GradientEditor.ets` 的色标行 key 是
+`` `${stop.position}|${stop.colour}|${stop.opacity}` ``。
+
+`ColorField` 的色板是 `.bindPopup()` 挂在**行内**的组件上。选色 → `onChange` →
+`commit()` → `stops` 换新 → 颜色变了 → **key 变了** → `ForEach` 认为这是另一个
+item，销毁旧行、新建新行 → 挂在旧行上的 popup 随之消失。
+
+这就是"选不中"的直接体感：颜色确实写进去了，但弹窗在落笔的瞬间被拆掉，用户看到
+的是"点一下弹窗就没了"。
+
+**改法**：key 只用 index（`` `${index}` ``），行不再因颜色变化被重建。但这样一来
+又引出 31.2。
+
+### 31.2 根因二：key 稳定后 `@Prop` 不再下发，色块停在旧值
+
+key 固定为 index 之后，父组件 `stops` 里的值虽然更新了，但 ArkUI 对**key 未变的
+`ForEach` 子项不会重新推送 `@Prop`**：`GradientStopRow` 的四个 `@Prop`
+（`stopPosition/stopColour/stopHex/stopOpacity`）保持首次出现时的值。
+
+实测证据：点击后 `Demo_flat.png.json` 里已经写成
+`"0": "rgba(229, 109, 109, 0.6)"`（数据层正确），色板里的 RGB 也是 229/109/109
+（面板层正确），**但第一行的色块仍是空白**（视图层没跟上）。
+
+**改法**：把 `GradientStop` 从 `interface` 改成 `@Observed class`，行组件用
+`@ObjectLink stop` 直接观察对象，绕开 `@Prop` 的下发机制。同时 `commit()` 必须
+**按下标复用已有的 `GradientStop` 对象**（原地改字段），否则每轮都换新对象，
+`@ObjectLink` 会指向孤儿。
+
+```ts
+@Observed
+class GradientStop { position; colour; opacity; hex; }
+
+// 行
+@ObjectLink @Watch('syncDrafts') stop: GradientStop;
+
+// commit：按下标复用，不换对象
+const next = sortedStops(gradient);
+for (let i = 0; i < next.length; i++) {
+  const existing = this.stops[i];
+  if (existing === undefined) { merged.push(next[i]); }
+  else { existing.position = next[i].position; /* ... */ merged.push(existing); }
+}
+```
+
+`@Watch('syncDrafts')` 让两个文本草稿跟着对象走；再加 `editingPosition` /
+`editingOpacity` 标志，光标在框里时不被重新格式化。
+
+### 31.3 顺带修掉：色板纵向比例用了常量而非实测高度
+
+`ColorPickerPanel` 的 S/V 方块纵向用的是常量 `SV_H`（138），横向却用实测的
+`squareW`。两者本应一致，但一旦方块的实测高度与常量不符（布局挤压、圆角、边距），
+纵向取值就会整体偏移。改为同样用 `onAreaChange` 实测的 `squareH`。
+
+### 31.4 排查过程中的一条否定结论（保留以免重犯）
+
+一度怀疑 `TouchObject.x/y` 是窗口坐标而非元素局部坐标，于是减掉了
+`onAreaChange().globalPosition` 并做 `px2vp()` 换算——**这是错的**。
+
+用 `console.info` 打点实测（点击窗口坐标 (1300,1200)）：
+
+```
+CPSQ touch=122.10,14.21 win=307.89,483.68 pos=291.05,469.63 size=233.0,138.0
+```
+
+`touch`（122.10）≈ `win - pos`（307.89-291.05=16.84 不对；但 touch 与
+`(1300-1000)/2.5≈120` 吻合）。结论：**`touches[0].x/y` 已经是元素局部 vp
+坐标**，直接除以实测宽高即可，不要做任何换算。这段代码已全部回退。
+
+### 31.5 验收（2in1 模拟器 127.0.0.1:5557，3120×2080 / density 1.9）
+
+编译 0 ArkTS:ERROR。证据链：
+
+| 步骤 | 证据 | 结果 |
+|---|---|---|
+| 恢复默认 | `.cache/z1x-c.png` | 6 个色标红/红/黄/黄/绿/绿，预览条正确 ✓ |
+| 点第 1 行色块开板 | `.cache/z2x-c.png` | 色板弹出，光标在 (102,76,76) 对应位置 ✓ |
+| 点方块内部 | `.cache/w1x-c.png` | 第 1 行色块**实时**变浅红 (229,109,109) ✓ |
+| **弹窗保持打开** | 同上 | 点完仍在，可连续调 ✓ |
+| 点色相条 | `.cache/w3x-c.png` | 方块整体变绿，RGB 153/229/109，光标移动 ✓ |
+| 换行不串色 | `.cache/w4x-c.png` | 第 1 行绿、第 2 行仍红 ✓ |
+| 落盘 | `Demo_flat.png.json` | `"0":"rgba(153, 229, 109, 0.6)"` 等全部正确 ✓ |
+| 热力图重绘 | `.cache/w5x-c.png` | 平面图/热力图按新渐变重绘 ✓ |
+| 切 tab 再回来 | `.cache/w7x-c.png` | 色标全部保留，预览条与行一致 ✓ |
+
+### 31.6 教训
+
+1. **`ForEach` 的 key 同时管两件事：重不重建、传不传 prop。** key 里编进会变的
+   值 → 每次都重建（挂在子组件上的 popup、焦点、滚动位置全丢）；key 只编进
+   index → 不重建，但 `@Prop` 也不再下发，视图会停在旧值。要"不重建且能更新"，
+   只有 `@Observed` + `@ObjectLink` 这一条路。
+2. **`@ObjectLink` 要求对象身份稳定。** 父组件每次 `commit` 都 `new` 一批对象，
+   子组件的 `@ObjectLink` 就成了悬空引用，改了也没人听。必须按下标复用对象、
+   原地写字段。
+3. **排查坐标类问题必须打点实测，不能靠推。** 本轮因为"看起来像窗口坐标"而写了
+   一版 `px2vp() - globalPosition` 的错误修复，一次 `console.info` 就推翻了。
+   打点成本远低于一轮错误修改 + 构建 + 部署。

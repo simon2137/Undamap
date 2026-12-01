@@ -236,6 +236,7 @@ export struct ColorPickerPanel {
   @State private hexMode: boolean = false;
   @State private hexDraft: string = '';
   @State private squareW: number = 0;
+  @State private squareH: number = 0;
   @State private hueW: number = 0;
   /** the colour the last emit came from, so an outside change re-seeds us */
   private seeded: string = '';
@@ -352,13 +353,14 @@ export struct ColorPickerPanel {
       .clip(true)
       .onAreaChange((oldValue: Area, newValue: Area) => {
         this.squareW = Number(newValue.width);
+        this.squareH = Number(newValue.height);
       })
       .onTouch((event: TouchEvent) => {
         if (event.touches.length === 0 || this.squareW <= 0) {
           return;
         }
         this.sat = clamp(event.touches[0].x / this.squareW, 0, 1);
-        this.val = clamp(1 - event.touches[0].y / SV_H, 0, 1);
+        this.val = clamp(1 - event.touches[0].y / this.squareH, 0, 1);
         if (event.type === TouchType.Move || event.type === TouchType.Down
           || event.type === TouchType.Up) {
           this.emit();
