@@ -2389,3 +2389,79 @@ if (this.lang === 'en' && this.dark) {
    引用，等于没用；真正起作用的是 `if` 的条件本身。
 3. **一个主题/语言开关要同时管「文案」和「配色」时，用同一套重建机制。**
    两套机制（一个响应式、一个不是）会让人以为"只有一部分生效"。
+
+---
+
+## 35. 深色主题下弹出层白底白字（Round V）
+
+### 35.1 现象
+
+深色主题下点击平面图下拉（survey bar 上的「Demo flat.png」控件），
+弹出来的列表**底色是浅灰、文字是白色**，几乎看不清。测点页的「列」菜单、
+颜色面板、两个帮助浮层同样如此。
+
+### 35.2 根因：`bindPopup` 默认带一层厚模糊材质
+
+这五处弹层都用 `bindPopup` 手写，且都显式给了
+`popupColor: palette().popover`（深色下是 `#14151A`）。但实测弹出层的
+底色像素是 `185 186 191`，根本不是 `popover` 的颜色。
+
+查 SDK 原型
+`C:/Program Files\Huawei\DevEco Studio\sdk\default\openharmony\ets\component\common.d.ts`，
+`PopupCommonOptions.backgroundBlurStyle` 的默认值是
+`BlurStyle.COMPONENT_ULTRA_THICK`。这层模糊材质是**叠加在 popupColor 之上**
+的，会把自定义底色整体提亮、去饱和，于是深色 popover 被冲成浅灰；
+而 `Text` 用的是 `palette().popoverForeground`（深色下是浅色），
+就成了白字配浅灰底。
+
+文档注释里也写明了这一点：「To remove the background blur, set
+`backgroundBlurStyle` to `BlurStyle.NONE`」。
+
+### 35.3 修复
+
+五处 `bindPopup` 统一加一行，`bindMenu`（header 的模式选择）不动 ——
+`bindMenu` 用的是系统菜单，不受 `PopupCommonOptions` 影响。
+
+```ets
+popupColor: palette().popover,
+// The default COMPONENT_ULTRA_THICK blur washes the popover colour out
+// to a light grey, so dark-theme text ended up white on near-white.
+backgroundBlurStyle: BlurStyle.NONE,
+```
+
+涉及文件：
+
+| 文件 | 行 | 弹层 |
+|---|---|---|
+| `components/AppShell.ets` | 550 | 平面图选择下拉 |
+| `components/ColorPicker.ets` | 589 | 颜色面板 |
+| `components/Ui.ets` | 487 | `SwitchRow` 的帮助浮层 |
+| `components/Ui.ets` | 680 | `HelpDot` 的帮助浮层 |
+| `tabs/PointsTab.ets` | 1042 | 测点表「列」菜单 |
+
+### 35.4 验收（2in1 模拟器 127.0.0.1:5557，3120×2080 / density 1.9）
+
+编译 0 ArkTS:ERROR（`BUILD SUCCESSFUL in 18 s 237 ms`）。以弹出层底色像素为判据：
+
+| 主题 | 弹层 | 证据 | 弹出层底色 | 结果 |
+|---|---|---|---|---|
+| 深色 | 平面图下拉（修前） | `d1.jpeg` | `185 186 191` | 白底白字 ✗ |
+| 深色 | 平面图下拉（修后） | `d2.jpeg` / `d3.jpeg` | `20 21 26` | 与页面同色 ✓ |
+| 深色 | 平面图下拉（复验） | `v1.jpeg` / `z2b.jpeg` | 深底浅字 | ✓ |
+| 深色 | 帮助浮层 | `w9.jpeg` | 深底浅字 | ✓ |
+| 深色 | 测点「列」菜单 | `x3b.jpeg` | 深底浅字 | ✓ |
+| 深色 | 颜色面板 | `x7b.jpeg` | 深底浅字 | ✓ |
+| 浅色 | 平面图下拉 | `v5.jpeg` / `z2b.jpeg` | `255 255 255` | 白底深字 ✓ |
+| 浅色 | 帮助浮层 | `w6.jpeg` | 白底深字 | ✓ |
+| 浅色 | 测点「列」菜单 | `y2b.jpeg` | 白底深字 | ✓ |
+| 浅色 | 颜色面板 | `x9b.jpeg` | 白底深字 | ✓ |
+
+### 35.5 教训
+
+1. **`popupColor` 不等于最终底色。** 只要没显式关掉
+   `backgroundBlurStyle`，材质层会覆盖在上面；自定义 popover 配色必须
+   配 `BlurStyle.NONE`。
+2. **`bindPopup` 与 `bindMenu` 是两套实现。** `bindMenu` 走系统菜单，
+   不吃 `PopupCommonOptions` 的模糊默认值，不要一起改。
+3. **深色主题的每一处新弹层都要单独验。** 这一轮是用户点到平面图下拉
+   才暴露的，前面几轮深色回归只看了页面主体，没展开过弹层。
