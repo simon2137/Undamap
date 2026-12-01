@@ -1349,9 +1349,10 @@ export struct PointsTab {
         .borderRadius(RADIUS_SM)
         .borderWidth(1)
         .borderColor(palette().ring)
-        .padding({ left: 8, right: 8 })
+        .padding({ left: 8, right: 8, top: 0, bottom: 0 })
         .maxLength(POINT_LABEL_MAX)
         .enterKeyType(EnterKeyType.Done)
+        .selectAll(true)
         .key('point-name-input')
         .onAppear(() => {
           focusControl.requestFocus('point-name-input');
@@ -1372,19 +1373,23 @@ export struct PointsTab {
           }
         })
     } else {
+      // Upstream is an inline-flex button: the pencil sits right after the
+      // name (gap-1.5), not at the far edge of the cell, and the whole
+      // button is the click target (h-7 px-2 rounded hover:bg-accent).
       Row({ space: 6 }) {
         Text(pointName(row.id, row.labelRaw))
           .fontSize(TEXT_SM)
           .fontColor(this.rowColor(row))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
+          .flexShrink(1)
         AppIcon({ path: PENCIL, iconSize: 12, color: palette().mutedForeground })
       }
-      .width('100%')
+      .constraintSize({ maxWidth: '100%' })
       .height(28)
       .padding({ left: 4, right: 4 })
       .borderRadius(RADIUS_SM)
+      .backgroundColor(this.hoveredId === row.id ? palette().accent : '#00000000')
       .onClick(() => {
         this.startLabelEdit(row);
       })

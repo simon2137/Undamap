@@ -2246,3 +2246,61 @@ body 的 `Scroll` 一开始加了 `.layoutWeight(1)`。有加权子节点时，`
    内层的遮罩盖住外层的内容，表现为"看得见、点不动"。发现按钮失效要先数 cover。
 3. **`layoutWeight(1)` 会把剩余空间吃满。** 想"最多这么高、内容少就收着"，
    只能用 `constraintSize` 的 `maxHeight`，不能给子节点加权。
+
+## 33. 测点名称的铅笔图标位置与编辑框行高（Round T）
+
+用户报两处：「光标要靠近名称项才会出现编辑按钮」「点击编辑后，默认名称显示不全」。
+
+### 33.1 图标跑到列的最右边
+
+上游（`page-087234d10a9579e7.js`）的名称按钮是 **inline-flex**：
+
+```jsx
+<button className="group inline-flex min-w-0 items-center gap-1.5 rounded px-1 -mx-1
+                   text-left hover:bg-accent">
+  <span className="truncate">{name}</span>
+  <Pencil className="h-3 w-3 shrink-0 text-muted-foreground opacity-0
+                     group-hover:opacity-100" />
+</button>
+```
+
+`inline-flex` 只吃内容宽度，所以铅笔紧跟名称、间隔 `gap-1.5`（6vp）。
+
+我们写的是 `Row` 里 `Text(...).layoutWeight(1)`：`layoutWeight` 让文字吃满整列，
+把铅笔推到列的**最右端**。名称列 170vp 宽，`123` 只有 21vp 文字，铅笔落在
+x=551–573，而文字在 x=325–368 —— 中间空了 180px，看起来像"没有按钮"。
+
+**修复**：文字改用 `flexShrink(1)`（内容宽度，超长才缩），`Row` 用
+`constraintSize({ maxWidth: '100%' })` 替代 `width('100%')`，让整行只包住内容。
+再按上游补 `hover:bg-accent`：`hoveredId` 命中时给按钮本身刷 `palette().accent`。
+
+### 33.2 编辑框里的字被切掉底部
+
+`TextInput` 的默认内边距包含上下留白。我们设了 `height(28)`，只覆盖
+`padding({ left: 8, right: 8 })`，上下仍是默认值，于是 28vp 里减去上下留白
+只剩不到一行 `14fp` 文字的高度——`Point_2` 的下划线（`_`）被裁掉，截图里
+只剩 `Point 2` 的形状。
+
+**修复**：`padding({ left: 8, right: 8, top: 0, bottom: 0 })`。
+
+同时补上上游的 `onFocus={e => e.target.select()}`：`TextInput` 加
+`.selectAll(true)`，聚焦即全选默认名称，直接输入就替换。
+
+### 33.3 验收（2in1 模拟器 127.0.0.1:5557，3120×2080 / density 1.9）
+
+编译 0 ArkTS:ERROR。
+
+| 步骤 | 证据 | 结果 |
+|---|---|---|
+| 铅笔紧贴名称 | `.cache/rs/m2-rows.png` | `123 ✏` / `Point_4 ✏`，间隔 6vp，不再飞到列右端 ✓ |
+| 编辑态下划线完整 | `.cache/rs/m4-in.png` | `Point_4` 的 `_` 完整可见，不再被裁 ✓ |
+| 聚焦全选 | `.cache/rs/m3-in.png` | `123` 整段高亮选中 ✓ |
+
+### 33.4 教训
+
+1. **`layoutWeight(1)` 是"吃满剩余空间"，不是"占内容宽度"。** 想复刻
+   `inline-flex` 的"包住内容、超长才截断"，要用 `flexShrink(1)` +
+   `constraintSize({ maxWidth: '100%' })`。
+2. **给固定高度的 `TextInput` 必须同时压掉上下内边距。** 只写
+   `padding({ left, right })` 时上下取默认值，高度不够就切字，而且切的是
+   最下面的笔画，很容易被误判成"字体问题"。
