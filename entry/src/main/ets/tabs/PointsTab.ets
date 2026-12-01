@@ -1376,6 +1376,8 @@ export struct PointsTab {
       // Upstream is an inline-flex button: the pencil sits right after the
       // name (gap-1.5), not at the far edge of the cell, and the whole
       // button is the click target (h-7 px-2 rounded hover:bg-accent).
+      // The pencil itself is opacity-0 until the row is hovered, so the name
+      // reads as plain text at rest and only shows the affordance on hover.
       Row({ space: 6 }) {
         Text(pointName(row.id, row.labelRaw))
           .fontSize(TEXT_SM)
@@ -1384,6 +1386,7 @@ export struct PointsTab {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .flexShrink(1)
         AppIcon({ path: PENCIL, iconSize: 12, color: palette().mutedForeground })
+          .opacity(this.hoveredId === row.id ? 1 : 0)
       }
       .constraintSize({ maxWidth: '100%' })
       .height(28)
