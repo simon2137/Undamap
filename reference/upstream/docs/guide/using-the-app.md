@@ -85,6 +85,14 @@ are on the [Heat maps](#heat-maps) tab.
     field shows the whole command. Surveys from before 0.8 stored whole
     commands; their extra options are kept, and a command with shell syntax
     (pipes, `;`, redirects) is replaced by the defaults.
+* **Scan all access points** – the signal reading comes from the one
+  access point your computer is connected to. With this on, each spot also
+  records every access point in range, on every band, so the Heat maps tab
+  can show [what each of them covers](#scanned-signal). It adds about
+  5 seconds per spot. Off for new surveys; a home with one router doesn't
+  need it. On macOS it needs the desktop app's Wi-Fi helper with Location
+  access allowed. If a scan fails, the point is still saved, without the
+  scan, and the panel says why.
 * **sudo password** – needed only where reading the signal needs it: on
   macOS without the Wi-Fi helper (running from source) and on Linux when
   `iw` is refused. You don't have to set it up front: when a measurement
@@ -100,6 +108,8 @@ are on the [Heat maps](#heat-maps) tab.
   address with `*` (for example `aa:bb:cc:dd:ee:*`) to name every BSSID that
   starts with it, such as the per-band BSSIDs of one access point. An exact
   MAC address wins over a prefix, and a longer prefix wins over a shorter one.
+  Ticking a BSSID in an access point marker's details on the Floor plan
+  tab adds it here under the marker's name.
 * **Usage counts** – turns the anonymous usage counts (installs, app starts,
   number of measurements) on or off for this computer, shows the exact event
   that is sent and when the last one went out, and says why they are off if
@@ -135,7 +145,9 @@ panel says **Saved without speed**, gives the reason and stays open until you
 dismiss it. See [when the speed test can't run](throughput.md#when-the-speed-test-cant-run).
 
 Click a dot to see its details (signal, noise and signal-to-noise ratio
-where measured, network, access point and speed), switch it off (it is then ignored by the heat
+where measured, network, access point, speed and, in a survey that
+[scans all access points](#settings), the folded list of access points in
+range), switch it off (it is then ignored by the heat
 maps) or delete it.
 
 **Name a point** to find it again: click its name at the top of the
@@ -147,15 +159,35 @@ id stays as it is. The measured values can't be edited: a point shows what
 was measured.
 
 **Mark your access points.** Click **Add access point**, then click
-where the router or mesh node is. A dark square with a router icon marks
-it, here and on every heat map, so you can compare where the access
-points are with the coverage you measured. Click the marker to name it
-("Living room", "Upstairs") and add a note, such as the model, how high
-it hangs or which way the antennas point; both save when you click
-elsewhere. Drag a marker to move it, or click **Remove** in its details.
-Escape cancels placing one. A marker is only a pin: it takes no
-measurement and doesn't change the heat maps, so if you move or add an
-access point, measure the spots around it again.
+where the router or mesh node is. A dark square with an icon marks it,
+here and on every heat map, so you can compare where the access points
+are with the coverage you measured. Click the marker to:
+
+* name it ("Living room", "Upstairs") and add a note, such as the model,
+  how high it hangs or which way the antennas point. Both save when you
+  click elsewhere;
+* pick its icon: router, mesh node or extender, or outdoor access point;
+* tick what was **measured from this access point**. The list shows the
+  access points (BSSIDs) your measurements connected to, nearest to the
+  marker first, with their band, network and number of points. A router
+  often has one per band, so in a home with one router you tick the one
+  or two listed. The points measured on them then show the marker's
+  name instead of a MAC address, in their details, the points table and
+  the CSV, and while the marker is selected, points from other access
+  points fade, so you see what it covers. In a survey that
+  [scans all access points](#settings), the list also has the radios of
+  your network that no point was connected to, ordered by where each was
+  heard best.
+
+Ticking a BSSID adds it to [Access point names](#settings) under the
+marker's name, and renaming the marker renames those. Removing a marker
+keeps the names. A BSSID named by a prefix (ending in `*`) is shown but
+changed only in Settings.
+
+Drag a marker to move it, or click **Remove** in its details. Escape
+cancels placing one. A marker is only a pin: it takes no measurement and
+doesn't change the heat maps, so if you move or add an access point,
+measure the spots around it again.
 
 On Linux, measurements use the first connected managed Wi-Fi interface,
 ignoring monitor, AP and P2P devices. If the link is disconnected or its
@@ -202,6 +234,30 @@ jitter (variation in delay), lost or received packets, or resent data
 default, higher is better) uses only points with a noise reading. macOS and
 Linux drivers that report noise in `iw dev <interface> survey dump` record it;
 Windows does not, so the option is greyed out for surveys without noise.
+
+### Scanned signal
+
+**Signal strength** shows the access point your computer was connected to
+at each spot, and a computer often holds on to a far access point while a
+nearer one is in range. If the survey
+[scans all access points](#settings), tick **Scanned signal** to see what
+each access point reaches:
+
+* **Network** – the network to show. It starts on the one your survey was
+  connected to; the other networks in range (your neighbours') are in the
+  list too.
+* **Best signal** – one map: at each spot, the strongest access point of
+  that network. Where it is much greener than the Signal strength map, your
+  devices are staying on the wrong access point.
+* **Per band** – one map each for 2.4, 5 and 6 GHz.
+* **Per access point** – one map per access point. The radios that share a
+  name (a marker's, or one from **Access point names** in Settings) are one
+  map; a radio without a name gets its own, labelled with band and address.
+
+A spot whose scan heard none of a map's access points counts as 0%. A spot
+measured without a scan is left out. These maps use the Signal strength
+colour scale. Until you tick **Scanned signal**, the tab looks the same as
+without scans.
 
 Under **Colour scales** (folded away until you open it), turn on a fixed scale for a map and edit its
 **Lower** and **Upper** values. Each map has independent bounds: download,

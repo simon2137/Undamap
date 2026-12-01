@@ -2,10 +2,20 @@
 
 _This section follows the precepts of [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) so that future readers can understand the state and evolution of the project._
 
-## Unreleased
+## Version 1.0.0 - 2026-11-28
 
 ### Added
 
+* **Scan all access points** ([#161](https://github.com/hnykda/wifi-heatmapper/pull/161),
+  thanks @spicyFajitas). A new switch in Settings, off by default: each
+  spot also records every access point in range, on every band (about
+  5 seconds more per spot). The Heat maps tab then has **Scanned signal**:
+  for a network, the best signal of its access points, a map per band or a
+  map per access point, so you see what each one covers and not only the
+  one your computer was connected to. A point's details list what was in
+  range, an access point marker also offers the radios no point was
+  connected to, and AI agents get the scans through MCP (`scanNearby`,
+  `get_survey`, `get_heatmap_grid`). With the switch off nothing changes.
 * **Access point markers** ([#154](https://github.com/hnykda/wifi-heatmapper/issues/154)).
   **Add access point** on the Floor plan tab places a router marker with
   the next click. Click it to name it and add a note (model, height,
@@ -13,6 +23,23 @@ _This section follows the precepts of [Keep a Changelog](https://keepachangelog.
   survey and drawn on the floor plan and every heat map, including
   downloaded PNGs. They are pins only: they take no measurement and don't
   change the heat maps.
+* **Which access point a marker is**
+  ([#156](https://github.com/hnykda/wifi-heatmapper/issues/156),
+  [#148](https://github.com/hnykda/wifi-heatmapper/issues/148)). A
+  marker's details list the BSSIDs the survey measured, nearest first;
+  tick the ones it broadcasts and their points show the marker's name
+  instead of a MAC address (they are added to Access point names, and
+  renaming the marker renames them). While a marker is selected, points
+  from other access points fade. Markers can have a router, mesh node or
+  outdoor icon.
+* **MCP:** `get_survey` returns `accessPointLocations`: the markers with
+  their position, note, icon and BSSIDs.
+
+### Fixed
+
+* **Survey points: pages after the first can be opened.** With more than 25
+  points, **Next** went straight back to page 1, and at the bottom of the
+  page the help button covered the pager.
 
 ## Version 0.10.0 - 2026-11-05
 

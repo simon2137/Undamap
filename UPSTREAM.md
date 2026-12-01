@@ -8,8 +8,8 @@
 | Website and guide | https://wifi-heatmapper.danielalder.cz |
 | Author | Daniel Alder ([@hnykda](https://github.com/hnykda)) |
 | Licence | MIT (see `reference/upstream/LICENSE`) |
-| Ported version | **0.10.0** |
-| Ported commit | `1543e3a` — *Access point markers on the floor plan (#154) (#157)* |
+| Ported version | **1.0.0** |
+| Ported commit | `0bf59fb` — *Release 1.0.0* (`v1.0.0`) |
 | Ported on | 2026-11-22 |
 | Caught up to | **1.0.0** (`0bf59fb`, 2026-11-28) on 2026-11-29 — scanning every access point in range, scanned-signal heat maps, marker icons |
 
