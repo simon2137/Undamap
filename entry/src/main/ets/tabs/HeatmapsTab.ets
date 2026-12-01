@@ -1418,36 +1418,50 @@ export struct HeatmapsTab {
               },
             })
           }
+          // the web's `grid gap-4 sm:grid-cols-2`: two equal columns. FormRow is
+          // itself `w-full`, so it has to sit in a weighted column of its own -
+          // two `w-full` children straight in a Row make the first one take the
+          // dialog's whole width and push the second out of the card (§32).
           Row({ space: 16 }) {
-            FormRow({
-              label: t('Opacity at strongest'),
-              help: t('How much the heat map covers the floor plan where the signal is strongest. 0 is invisible, 1 is solid.'),
-            }) {
-              NumberField({
-                value: this.doc() !== null ? (this.doc() as SurveyDocument).maxOpacity : 0.7,
-                min: 0,
-                max: 1,
-                step: 0.1,
-                onCommit: (value: number) => {
-                  AppStore.patchSettings({ maxOpacity: value });
-                  this.scheduleRender();
-                },
-              })
+            Column() {
+              FormRow({
+                label: t('Opacity at strongest'),
+                help: t('How much the heat map covers the floor plan where the signal is strongest. 0 is invisible, 1 is solid.'),
+              }) {
+                NumberField({
+                  value: this.doc() !== null ? (this.doc() as SurveyDocument).maxOpacity : 0.7,
+                  min: 0,
+                  max: 1,
+                  step: 0.1,
+                  onCommit: (value: number) => {
+                    AppStore.patchSettings({ maxOpacity: value });
+                    this.scheduleRender();
+                  },
+                })
+              }
             }
-            FormRow({ label: t('Opacity at weakest'), help: t('Opacity where the signal is weakest.') }) {
-              NumberField({
-                value: this.doc() !== null ? (this.doc() as SurveyDocument).minOpacity : 0.2,
-                min: 0,
-                max: 1,
-                step: 0.1,
-                onCommit: (value: number) => {
-                  AppStore.patchSettings({ minOpacity: value });
-                  this.scheduleRender();
-                },
-              })
+            .layoutWeight(1)
+            .alignItems(HorizontalAlign.Start)
+
+            Column() {
+              FormRow({ label: t('Opacity at weakest'), help: t('Opacity where the signal is weakest.') }) {
+                NumberField({
+                  value: this.doc() !== null ? (this.doc() as SurveyDocument).minOpacity : 0.2,
+                  min: 0,
+                  max: 1,
+                  step: 0.1,
+                  onCommit: (value: number) => {
+                    AppStore.patchSettings({ minOpacity: value });
+                    this.scheduleRender();
+                  },
+                })
+              }
             }
+            .layoutWeight(1)
+            .alignItems(HorizontalAlign.Start)
           }
           .width('100%')
+          .alignItems(VerticalAlign.Top)
         }
         .alignItems(HorizontalAlign.Start)
         .width('100%')

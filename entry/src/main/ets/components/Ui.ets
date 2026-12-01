@@ -541,7 +541,17 @@ export function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-/** A modal dialog frame: a dimmed page and a card in the middle. */
+/**
+ * A modal dialog frame: a dimmed page and a card in the middle.
+ *
+ * The overlay is lifted out with `bindContentCover` rather than drawn as a
+ * `Stack` in place. Every caller puts this inside a tab, and the tabs sit in
+ * the page's `Scroll`, so an in-place `Stack` was sized to the tab's box - on
+ * the heat map tab about 396 vp of a 990 vp window - and both the mask and the
+ * card were clipped to it, cutting a tall dialog's last rows off with no way to
+ * scroll to them (§32). `bindContentCover` renders on the window's own layer,
+ * which is also what the enlarged-heatmap preview already does.
+ */
 @Component
 export struct ModalFrame {
   @Prop visible: boolean = false;
@@ -553,59 +563,91 @@ export struct ModalFrame {
   onClose: () => void = () => {};
 
   build() {
-    if (this.visible) {
-      Stack() {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#66000000')
-          .onClick(() => {
-            if (this.dismissable) {
+    // the 1x1 anchor the cover hangs off; it takes no space in the caller
+    Stack()
+      .width(1)
+      .height(1)
+      .bindContentCover(this.visible, this.dialogLayer(), {
+        modalTransition: ModalTransition.DEFAULT,
+        onDisappear: () => {
+          if (this.dismissable) {
+            this.onClose();
+          }
+        },
+      })
+  }
+
+  @Builder
+  private dialogLayer() {
+    Stack() {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#66000000')
+        .onClick(() => {
+          if (this.dismissable) {
+            this.onClose();
+          }
+        })
+      Column() {
+        Row() {
+          Column({ space: 6 }) {
+            Text(this.title)
+              .fontSize(TEXT_LG)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(palette().foreground)
+            if (this.description !== '') {
+              Text(this.description)
+                .fontSize(TEXT_SM)
+                .fontColor(palette().mutedForeground)
+            }
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+          IconButton({
+            path: X,
+            buttonSize: 32,
+            iconSize: 16,
+            color: palette().mutedForeground,
+            onTap: () => {
               this.onClose();
-            }
+            },
           })
-        Column() {
-          Row() {
-            Column({ space: 6 }) {
-              Text(this.title)
-                .fontSize(TEXT_LG)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(palette().foreground)
-              if (this.description !== '') {
-                Text(this.description)
-                  .fontSize(TEXT_SM)
-                  .fontColor(palette().mutedForeground)
-              }
-            }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1)
-            IconButton({
-              path: X,
-              buttonSize: 32,
-              iconSize: 16,
-              color: palette().mutedForeground,
-              onTap: () => {
-                this.onClose();
-              },
-            })
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Top)
+        .margin({ bottom: 16 })
+
+        // the web's `max-h-[85vh] overflow-y-auto`: the body scrolls, the
+        // header stays put. No `layoutWeight(1)` here - a weighted child makes
+        // the card fill its whole `maxHeight` even when the content is short,
+        // and the About box came out as a tall empty sheet. Without it the
+        // card hugs its content, and the card's own `maxHeight` is what caps
+        // the body, so a long dialog still scrolls inside it.
+        Scroll() {
+          Column() {
+            this.content()
           }
           .width('100%')
-          .alignItems(VerticalAlign.Top)
-          .margin({ bottom: 16 })
-          this.content()
+          .alignItems(HorizontalAlign.Start)
         }
-        .width(this.maxWidth)
-        .constraintSize({ maxWidth: '92%', maxHeight: '88%' })
-        .padding(24)
-        .backgroundColor(palette().popover)
-        .borderRadius(12)
-        .borderWidth(1)
-        .borderColor(palette().border)
-        .shadow({ radius: 24, color: '#33000000', offsetY: 8 })
+        .width('100%')
+        .align(Alignment.Top)
+        .scrollBar(BarState.Auto)
+        .edgeEffect(EdgeEffect.None)
       }
-      .width('100%')
-      .height('100%')
+      .width(this.maxWidth)
+      .constraintSize({ maxWidth: '92%', maxHeight: '85%' })
+      .padding(24)
+      .backgroundColor(palette().popover)
+      .borderRadius(12)
+      .borderWidth(1)
+      .borderColor(palette().border)
+      .shadow({ radius: 24, color: '#33000000', offsetY: 8 })
     }
+    .width('100%')
+    .height('100%')
+    .backgroundColor('#00000000')
   }
 }
 

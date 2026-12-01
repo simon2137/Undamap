@@ -2158,3 +2158,91 @@ CPSQ touch=122.10,14.21 win=307.89,483.68 pos=291.05,469.63 size=233.0,138.0
 3. **排查坐标类问题必须打点实测，不能靠推。** 本轮因为"看起来像窗口坐标"而写了
    一版 `px2vp() - globalPosition` 的错误修复，一次 `console.info` 就推翻了。
    打点成本远低于一轮错误修改 + 构建 + 部署。
+
+## 32. 模态框被挤在 tab 里：改用 `bindContentCover`（Round S）
+
+### 32.1 现象
+
+用户截图（`Screenshot_2026-12-01T135728.png`，3120×2080）显示"热力图颜色"弹窗里的
+两个不透明度字段——"最强处不透明度"和"最弱处不透明度"——被挤出卡片外，只剩卡片
+上半部分可见，且无法滚动到它们。
+
+### 32.2 第一层原因：两列布局没生效
+
+上游是 `<div class="grid gap-4 sm:grid-cols-2">`，两个字段并排。我们的实现里两个
+`FormRow` 直接挂在 `Row({ space: 16 })` 下，`FormRow` 自身 `width('100%')`，
+第一个就把整行占满，第二个被挤到不可见。
+
+**修复**：给两个 `FormRow` 各包一层 `Column().layoutWeight(1)`，两列各占一半。
+
+### 32.3 真正的根因：模态框的 `maxHeight` 是相对 tab 的
+
+改完两列后字段仍是空白，`r32a` 截图暴露了更深的问题：卡片高度只有约 348 vp。
+`ModalFrame` 当时用内嵌 `Stack` 画遮罩和卡片，`constraintSize({ maxHeight: '88%' })`
+的百分比是相对**父容器**算的——而 `ModalFrame` 的调用方都在 tab 里，tab 又在页面的
+`Scroll` 里，父容器只是 tab 的盒子（约 396 vp 高），不是窗口（1095 vp）。
+88% × 396 ≈ 348 vp，两个字段自然被裁掉，而且 `Stack` 没有滚动，怎么划都出不来。
+
+用 PIL 量用户截图也印证了：白色卡片纵向 429–1818 物理像素，正好是 tab 区域的高度。
+
+### 32.4 修复：`ModalFrame` 挂到窗口层
+
+`bindContentCover` 渲染在窗口自己的图层上，和"放大热力图预览"用的是同一套机制。
+`ModalFrame` 重写成：
+
+- 一个 1×1 的 `Stack()` 作锚点，不占调用方的布局空间；
+- 锚点 `.bindContentCover(this.visible, this.dialogLayer(), {...})`；
+- `dialogLayer()` 里是全窗口 `Stack`：遮罩 `#66000000` + 居中卡片；
+- 卡片 `constraintSize({ maxWidth: '92%', maxHeight: '85%' })`，对应上游的
+  `max-h-[85vh]`；
+- 卡片内部：头部 `Row` 固定，body 放在 `Scroll` 里，对应上游的
+  `overflow-y-auto`。
+
+命名坑：第一版 builder 叫 `overlay()`，和 `CustomComponent` 的基类成员冲突，
+编译报 `Property 'overlay' … not assignable to … base type 'CustomComponent'`，
+改名为 `dialogLayer()` 后通过。
+
+### 32.5 第二处坑：`layoutWeight(1)` 把卡片撑满
+
+body 的 `Scroll` 一开始加了 `.layoutWeight(1)`。有加权子节点时，`Column` 会
+把 `maxHeight` 吃满，于是**短内容也变成一张 85% 高的大白纸**——About 弹窗就成了
+这样。去掉 `layoutWeight(1)` 后卡片贴合内容，长内容仍由卡片的 `maxHeight` 封顶，
+在 `Scroll` 里滚。
+
+### 32.6 第三处坑：`FloorplanTab` 自己的 `bindContentCover` 变成双层
+
+`FloorplanTab` 原来写的是
+`.bindContentCover(this.confirmDeletePoint || this.confirmDeleteAp, this.confirmBuilder())`，
+而 `confirmBuilder()` 内部就是 `ModalFrame`。`ModalFrame` 现在自带 cover，
+于是成了 cover 套 cover：删除确认框画在外层 cover 里，`ModalFrame` 的遮罩却
+盖在卡片**之上**，取消/删除按钮全部点不动（截图 `bi.json` 里按钮 bounds 正常，
+但 `click` 无反应）。
+
+**修复**：删掉 `FloorplanTab` 那层 `bindContentCover`，改成在树的末尾直接写
+`this.confirmBuilder()`（它自己是 1×1 锚点，不占位）。
+
+### 32.7 验收（2in1 模拟器 127.0.0.1:5557，3120×2080 / density 1.9）
+
+编译 0 ArkTS:ERROR。证据链：
+
+| 步骤 | 证据 | 结果 |
+|---|---|---|
+| 热力图颜色弹窗 | `.cache/rs/y1.jpeg` | 全窗口居中，色标 6 行 + 两个不透明度字段全部可见，无需滚动 ✓ |
+| 两字段并排 | `af.json` | "最强处不透明度" x 687–874、"最弱处不透明度" x 1203–1390，同一行 ✓ |
+| 遮罩点击关闭 | `.cache/rs/z4.jpeg` | 点卡片外关闭 ✓ |
+| 色板在 cover 层内 | `.cache/rs/ai.jpeg` | 点色块弹出 233 宽的色板 ✓ |
+| 色板选色生效 | `.cache/rs/aj.jpeg` | 色块与 RGB 字段同步变 195/136/136，弹窗保持打开 ✓ |
+| About 弹窗贴合内容 | `.cache/rs/y6.jpeg` | 不再撑满 85%，卡片随内容收窄 ✓ |
+| About 内链接可用 | `.cache/rs/an.jpeg` → `aq.jpeg` | "报告问题"打开报告弹窗，"用户指南"打开浏览器 ✓ |
+| 删除确认框按钮可用 | `.cache/rs/bl.jpeg` | 点"取消"关闭，面板恢复 ✓ |
+| 删除确认框真删除 | `.cache/rs/bm.jpeg` | 点"删除测点"后测点数 18 → 17 ✓ |
+
+### 32.8 教训
+
+1. **百分比尺寸是相对父容器的，先问"父容器是谁"。** `ModalFrame` 的 `'88%'`
+   看起来像窗口高度，实际是 tab 的盒子高度。页面里的组件要覆盖全窗口，必须
+   换一层（`bindContentCover` / `bindSheet`），改百分比没用。
+2. **同一个模态不要套两层 cover。** cover 内部再 bind 一个 cover，层级会反过来：
+   内层的遮罩盖住外层的内容，表现为"看得见、点不动"。发现按钮失效要先数 cover。
+3. **`layoutWeight(1)` 会把剩余空间吃满。** 想"最多这么高、内容少就收着"，
+   只能用 `constraintSize` 的 `maxHeight`，不能给子节点加权。

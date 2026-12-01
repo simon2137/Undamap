@@ -967,13 +967,19 @@ export struct FloorplanTab {
           .margin({ right: 16, bottom: 16 })
           .width(352)
       }
+
+      // The delete confirmation. It lives in the tree as a 1x1 anchor and
+      // hangs its own window-level cover off itself (§32).
+      this.confirmBuilder()
     }
     .width('100%')
     .height('100%')
     .alignContent(Alignment.BottomEnd)
-    .bindContentCover(this.confirmDeletePoint || this.confirmDeleteAp, this.confirmBuilder(), {
-      modalTransition: ModalTransition.DEFAULT,
-    })
+    // No `bindContentCover` here: `confirmBuilder` is a `ModalFrame`, which
+    // brings its own cover (§32). A second, outer cover meant the dialog was
+    // drawn inside a cover *on top of* the ModalFrame's own cover, so the
+    // frame's mask sat above the card and the card's buttons were dead - the
+    // cancel and delete buttons did nothing at all.
   }
 
   private lastPanX: number = 0;
