@@ -822,6 +822,78 @@ export struct AppDivider {
   }
 }
 
+/**
+ * The up/down arrows of a number field.
+ *
+ * The web app leaves these to the browser: its fields are plain
+ * `<input type="number">`, and the browser paints a spinner in the right-hand
+ * lane of the box - two small triangles stacked in a ~22px column, shown when
+ * the field is hovered or focused. ArkUI's TextInput has no such affordance,
+ * so the port draws it: same lane, same two triangles, same visibility rule.
+ *
+ * `onStep` receives the new value already clamped to [min, max] and rounded to
+ * the precision of `step` - a 0.1 step must not drift to 0.30000000000000004.
+ */
+@Component
+export struct NumberSpinner {
+  @Prop min: number = 0;
+  @Prop max: number = 100;
+  @Prop step: number = 1;
+  @Prop value: number = 0;
+  /** Shown only while the field is hovered or focused, as the browser does. */
+  @Prop visible: boolean = false;
+  onStep: (value: number) => void = () => {};
+
+  @State private hovered: boolean = false;
+
+  private steppedValue(direction: number): number {
+    const next: number = this.value + direction * this.step;
+    const snapped: number = Math.round(next / this.step) * this.step;
+    // toFixed with the step's own precision: 3 * 0.1 is 0.30000000000000004.
+    const rounded: number = Number(snapped.toFixed(decimalsOf(this.step)));
+    return Math.min(this.max, Math.max(this.min, rounded));
+  }
+
+  build() {
+    Column() {
+      this.arrow(true)
+      this.arrow(false)
+    }
+    .width(16)
+    .height(28)
+    .justifyContent(FlexAlign.Center)
+    .opacity(this.visible || this.hovered ? 1 : 0)
+    .onHover((isHover: boolean) => {
+      this.hovered = isHover;
+    })
+  }
+
+  @Builder
+  private arrow(up: boolean) {
+    Stack() {
+      Polygon()
+        .points(up ? [[5, 0], [10, 6], [0, 6]] : [[0, 0], [10, 0], [5, 6]])
+        .fill(palette().mutedForeground)
+        .width(10)
+        .height(6)
+    }
+    .width(16)
+    .height(14)
+    .borderRadius(2)
+    .backgroundColor(this.hovered ? palette().muted : Color.Transparent)
+    .onClick(() => {
+      this.onStep(this.steppedValue(up ? 1 : -1));
+    })
+  }
+}
+
+/** How many decimals a step needs, so 0.1 does not become 0.1000000000001. */
+export function decimalsOf(step: number): number {
+  const text: string = String(step);
+  const dot: number = text.indexOf('.');
+  return dot < 0 ? 0 : text.length - dot - 1;
+}
+
 /** A numeric field: keeps the typed text, commits finite in-range values. */
 @Component
 export struct NumberField {
@@ -833,33 +905,60 @@ export struct NumberField {
   onCommit: (value: number) => void = () => {};
 
   @State private draft: string = '';
+  /** The arrows appear on hover or focus, as the browser's spinner does. */
+  @State private live: boolean = false;
 
   aboutToAppear(): void {
     this.draft = formatDraft(this.value);
   }
 
   build() {
-    TextInput({ text: this.draft, placeholder: this.placeholder })
-      .height(36)
-      .width('100%')
-      .fontSize(TEXT_SM)
-      .fontColor(palette().foreground)
-      .backgroundColor(palette().surface)
-      .borderRadius(RADIUS_MD)
-      .borderWidth(1)
-      .borderColor(palette().input)
-      .padding({ left: 12, right: 12 })
-      .type(InputType.NUMBER_DECIMAL)
-      .onChange((text: string) => {
-        this.draft = text;
-        const parsed: number = Number(text);
-        if (text.trim() !== '' && Number.isFinite(parsed) && parsed >= this.min && parsed <= this.max) {
-          this.onCommit(parsed);
-        }
+    Stack({ alignContent: Alignment.End }) {
+      TextInput({ text: this.draft, placeholder: this.placeholder })
+        .height(36)
+        .width('100%')
+        .fontSize(TEXT_SM)
+        .fontColor(palette().foreground)
+        .backgroundColor(palette().surface)
+        .borderRadius(RADIUS_MD)
+        .borderWidth(1)
+        .borderColor(palette().input)
+        // The spinner needs its own lane on the right; the caret is kept out
+        // of it with the right padding (see the note in `NumberSpinner`).
+        .padding({ left: 12, right: 24 })
+        .type(InputType.NUMBER_DECIMAL)
+        .onChange((text: string) => {
+          this.draft = text;
+          const parsed: number = Number(text);
+          if (text.trim() !== '' && Number.isFinite(parsed) && parsed >= this.min && parsed <= this.max) {
+            this.onCommit(parsed);
+          }
+        })
+        .onFocus(() => {
+          this.live = true;
+        })
+        .onBlur(() => {
+          this.live = false;
+          this.draft = formatDraft(this.value);
+        })
+
+      NumberSpinner({
+        min: this.min,
+        max: this.max,
+        step: this.step,
+        value: this.value,
+        visible: this.live,
+        onStep: (value: number) => {
+          this.draft = formatDraft(value);
+          this.onCommit(value);
+        },
       })
-      .onBlur(() => {
-        this.draft = formatDraft(this.value);
-      })
+        .margin({ right: 2 })
+    }
+    .width('100%')
+    .onHover((isHover: boolean) => {
+      this.live = isHover;
+    })
   }
 }
 

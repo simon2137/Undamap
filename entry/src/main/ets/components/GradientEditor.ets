@@ -16,7 +16,7 @@ import { defaultGradient } from '../model/Defaults';
 import { percentageToRssi } from '../model/Format';
 import { RADIUS_MD, RADIUS_SM } from '../common/Theme';
 import { PLUS, ROTATE_CCW, X } from '../common/Icons';
-import { AppButton, IconButton, palette, TEXT_XS, hexToRgba } from '../components/Ui';
+import { AppButton, IconButton, NumberSpinner, palette, TEXT_XS, hexToRgba } from '../components/Ui';
 import { ColorField } from '../components/ColorPicker';
 import { fill, t } from '../common/I18n';
 
@@ -412,6 +412,9 @@ struct GradientStopRow {
   /** which box the caret is in, so a re-seed does not rewrite it mid-edit */
   private editingPosition: boolean = false;
   private editingOpacity: boolean = false;
+  /** the arrows show while the row's box is hovered or focused */
+  @State private livePosition: boolean = false;
+  @State private liveOpacity: boolean = false;
 
   aboutToAppear(): void {
     this.syncDrafts();
@@ -428,35 +431,56 @@ struct GradientStopRow {
 
   build() {
     Row({ space: 8 }) {
-      TextInput({ text: this.positionDraft })
-        .type(InputType.NUMBER_DECIMAL)
-        .height(36)
-        .width(COL_POSITION)
-        .fontSize(TEXT_XS)
-        .fontColor(palette().foreground)
-        .backgroundColor(palette().surface)
-        .borderRadius(RADIUS_SM)
-        .borderWidth(1)
-        .borderColor(palette().input)
-        .padding({ left: 8, right: 8 })
-        .onChange((value: string) => {
-          this.positionDraft = value;
-          const parsed: number = parseFloat(value);
-          if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
-            return;
-          }
-          if (Math.abs(parsed - this.stop.position) < 0.0001) {
-            return;
-          }
-          this.onPosition(parsed);
+      Stack({ alignContent: Alignment.End }) {
+        TextInput({ text: this.positionDraft })
+          .type(InputType.NUMBER_DECIMAL)
+          .height(36)
+          .width('100%')
+          .fontSize(TEXT_XS)
+          .fontColor(palette().foreground)
+          .backgroundColor(palette().surface)
+          .borderRadius(RADIUS_SM)
+          .borderWidth(1)
+          .borderColor(palette().input)
+          .padding({ left: 8, right: 20 })
+          .onChange((value: string) => {
+            this.positionDraft = value;
+            const parsed: number = parseFloat(value);
+            if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
+              return;
+            }
+            if (Math.abs(parsed - this.stop.position) < 0.0001) {
+              return;
+            }
+            this.onPosition(parsed);
+          })
+          .onFocus(() => {
+            this.editingPosition = true;
+            this.livePosition = true;
+          })
+          .onBlur(() => {
+            this.editingPosition = false;
+            this.livePosition = false;
+            this.positionDraft = formatStop(this.stop.position);
+          })
+
+        NumberSpinner({
+          min: 0,
+          max: 1,
+          step: 0.05,
+          value: this.stop.position,
+          visible: this.livePosition,
+          onStep: (value: number) => {
+            this.positionDraft = formatStop(value);
+            this.onPosition(value);
+          },
         })
-        .onFocus(() => {
-          this.editingPosition = true;
-        })
-        .onBlur(() => {
-          this.editingPosition = false;
-          this.positionDraft = formatStop(this.stop.position);
-        })
+          .margin({ right: 1 })
+      }
+      .width(COL_POSITION)
+      .onHover((isHover: boolean) => {
+        this.livePosition = isHover;
+      })
 
       // The web puts `<input type="color">` here - the swatch that opens the
       // picker - not a swatch plus a hex text field.
@@ -469,35 +493,56 @@ struct GradientStopRow {
       })
         .width(COL_COLOUR)
 
-      TextInput({ text: this.opacityDraft })
-        .type(InputType.NUMBER_DECIMAL)
-        .height(36)
-        .width(COL_OPACITY)
-        .fontSize(TEXT_XS)
-        .fontColor(palette().foreground)
-        .backgroundColor(palette().surface)
-        .borderRadius(RADIUS_SM)
-        .borderWidth(1)
-        .borderColor(palette().input)
-        .padding({ left: 8, right: 8 })
-        .onChange((value: string) => {
-          this.opacityDraft = value;
-          const parsed: number = parseFloat(value);
-          if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
-            return;
-          }
-          if (Math.abs(parsed - this.stop.opacity) < 0.0001) {
-            return;
-          }
-          this.onOpacity(parsed);
+      Stack({ alignContent: Alignment.End }) {
+        TextInput({ text: this.opacityDraft })
+          .type(InputType.NUMBER_DECIMAL)
+          .height(36)
+          .width('100%')
+          .fontSize(TEXT_XS)
+          .fontColor(palette().foreground)
+          .backgroundColor(palette().surface)
+          .borderRadius(RADIUS_SM)
+          .borderWidth(1)
+          .borderColor(palette().input)
+          .padding({ left: 8, right: 20 })
+          .onChange((value: string) => {
+            this.opacityDraft = value;
+            const parsed: number = parseFloat(value);
+            if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
+              return;
+            }
+            if (Math.abs(parsed - this.stop.opacity) < 0.0001) {
+              return;
+            }
+            this.onOpacity(parsed);
+          })
+          .onFocus(() => {
+            this.editingOpacity = true;
+            this.liveOpacity = true;
+          })
+          .onBlur(() => {
+            this.editingOpacity = false;
+            this.liveOpacity = false;
+            this.opacityDraft = formatStop(this.stop.opacity);
+          })
+
+        NumberSpinner({
+          min: 0,
+          max: 1,
+          step: 0.1,
+          value: this.stop.opacity,
+          visible: this.liveOpacity,
+          onStep: (value: number) => {
+            this.opacityDraft = formatStop(value);
+            this.onOpacity(value);
+          },
         })
-        .onFocus(() => {
-          this.editingOpacity = true;
-        })
-        .onBlur(() => {
-          this.editingOpacity = false;
-          this.opacityDraft = formatStop(this.stop.opacity);
-        })
+          .margin({ right: 1 })
+      }
+      .width(COL_OPACITY)
+      .onHover((isHover: boolean) => {
+        this.liveOpacity = isHover;
+      })
 
       Text(fill(t('{percent}% signal, about {dbm} dBm'), {
         'percent': String(Math.round(this.stop.position * 100)),

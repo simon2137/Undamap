@@ -14,7 +14,7 @@
  * fields (R, G, B) with the format menu that turns them into a hex field.
  * Sizes below are measured off the upstream screenshot at 1:1 CSS pixels.
  */
-import { palette, TEXT_XS, AppIcon } from './Ui';
+import { palette, TEXT_XS, AppIcon, NumberSpinner } from './Ui';
 import { RADIUS_SM } from '../common/Theme';
 import { CHEVRONS_UP_DOWN, PIPETTE } from '../common/Icons';
 
@@ -172,6 +172,8 @@ struct ChannelField {
   onChange: (value: number) => void = () => {};
 
   @State private draft: string = '';
+  /** The arrows appear on hover or focus, as the browser's spinner does. */
+  @State private live: boolean = false;
   private editing: boolean = false;
 
   aboutToAppear(): void {
@@ -186,33 +188,54 @@ struct ChannelField {
 
   build() {
     Column({ space: 4 }) {
-      TextInput({ text: this.draft })
-        .type(InputType.Number)
-        .height(32)
-        .width('100%')
-        .fontSize(TEXT_XS)
-        .textAlign(TextAlign.Center)
-        .fontColor(palette().foreground)
-        .backgroundColor(palette().surface)
-        .borderRadius(RADIUS_SM)
-        .borderWidth(1)
-        .borderColor(palette().input)
-        .padding({ left: 4, right: 4 })
-        .onChange((text: string) => {
-          this.draft = text;
-          const parsed: number = Number(text);
-          if (text.trim() === '' || !Number.isFinite(parsed)) {
-            return;
-          }
-          this.onChange(clamp(parsed, 0, 255));
+      Stack({ alignContent: Alignment.End }) {
+        TextInput({ text: this.draft })
+          .type(InputType.Number)
+          .height(32)
+          .width('100%')
+          .fontSize(TEXT_XS)
+          .textAlign(TextAlign.Center)
+          .fontColor(palette().foreground)
+          .backgroundColor(palette().surface)
+          .borderRadius(RADIUS_SM)
+          .borderWidth(1)
+          .borderColor(palette().input)
+          .padding({ left: 4, right: 18 })
+          .onChange((text: string) => {
+            this.draft = text;
+            const parsed: number = Number(text);
+            if (text.trim() === '' || !Number.isFinite(parsed)) {
+              return;
+            }
+            this.onChange(clamp(parsed, 0, 255));
+          })
+          .onFocus(() => {
+            this.editing = true;
+            this.live = true;
+          })
+          .onBlur(() => {
+            this.editing = false;
+            this.live = false;
+            this.draft = String(this.value);
+          })
+
+        NumberSpinner({
+          min: 0,
+          max: 255,
+          step: 1,
+          value: this.value,
+          visible: this.live,
+          onStep: (value: number) => {
+            this.draft = String(value);
+            this.onChange(value);
+          },
         })
-        .onFocus(() => {
-          this.editing = true;
-        })
-        .onBlur(() => {
-          this.editing = false;
-          this.draft = String(this.value);
-        })
+      }
+      .width('100%')
+      .onHover((isHover: boolean) => {
+        this.live = isHover;
+      })
+
       Text(this.label)
         .fontSize(TEXT_XS)
         .fontColor(palette().mutedForeground)
