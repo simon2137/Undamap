@@ -32,6 +32,7 @@ import {
   vpRatio,
 } from '../components/Ui';
 import { getColorAt, Rgba, rgbaToString } from '../heatmap/Gradient';
+import { strokeAccessPointIcon } from '../common/LucideIcons';
 import {
   CHART_AREA,
   CIRCLE_ALERT,
@@ -89,42 +90,6 @@ const LABEL_MIN_AT_FIT: number = 11;
 
 /** The icons a marker can have, in the order the picker shows them. */
 export const ACCESS_POINT_ICON_NAMES: string[] = ['router', 'wifi', 'tower'];
-
-/**
- * The Lucide paths of a marker's icon, on the 24x24 grid the web app draws
- * them on (ACCESS_POINT_ICONS in lib/access-points.ts). "router" is the
- * default when a marker names no icon.
- */
-export function accessPointIconPaths(icon: AccessPointIcon | undefined): string[] {
-  switch (icon) {
-    case 'wifi':
-      return [
-        'M12 20h.01',
-        'M2 8.82a15 15 0 0 1 20 0',
-        'M5 12.859a10 10 0 0 1 14 0',
-        'M8.5 16.429a5 5 0 0 1 7 0',
-      ];
-    case 'tower':
-      return [
-        'M4.9 16.1C1 12.2 1 5.8 4.9 1.9',
-        'M7.8 4.7a6.14 6.14 0 0 0-.8 7.5',
-        'M10 9a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
-        'M16.2 4.8c2 2 2.26 5.11.8 7.47',
-        'M19.1 1.9a9.96 9.96 0 0 1 0 14.1',
-        'M9.5 18h5',
-        'm8 22 4-11 4 11',
-      ];
-    default:
-      return [
-        'M4 14h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z',
-        'M6.01 18H6',
-        'M10.01 18H10',
-        'M15 10v4',
-        'M17.84 7.17a4 4 0 0 0-5.66 0',
-        'M20.66 4.34a8 8 0 0 0-11.31 0',
-      ];
-  }
-}
 
 /** "Router", "Mesh node or extender", "Outdoor access point". */
 export function accessPointIconLabel(icon: AccessPointIcon | undefined): string {
@@ -491,9 +456,9 @@ export struct FloorplanTab {
       ctx.font = `600 ${this.labelFont()} sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      // measureText() answers in the same user units `ctx.font` was given,
-      // so the density is the only difference from plan pixels.
-      const textWidth: number = ctx.measureText(text).width / vpRatio();
+      // measureText() answers in the canvas's user space, which is the plan
+      // units the chip is drawn in - no conversion needed (see drawAccessPoints).
+      const textWidth: number = ctx.measureText(text).width;
       const width: number = textWidth + pad * 2;
       const height: number = font * 1.25 + pad * 2;
       const top: number = point.y + labelOffset;
@@ -531,6 +496,11 @@ export struct FloorplanTab {
       ctx.lineWidth = size * 0.08;
       ctx.strokeStyle = '#ffffff';
       ctx.stroke();
+      // The icon, on lucide's 24-unit grid. Drawn with native commands
+      // rather than Path2D: ArkUI's Path2D ignores the canvas transform, so
+      // a path stroked from `new Path2D(d)` lands at the untransformed
+      // origin at its written size (18 px, top-left, whatever k is). See
+      // common/LucideIcons.ets.
       const icon: number = size * 0.72;
       const k: number = icon / 24;
       ctx.save();
@@ -540,17 +510,19 @@ export struct FloorplanTab {
       ctx.lineWidth = 2;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      const paths: string[] = accessPointIconPaths(ap.icon);
-      for (const commands of paths) {
-        ctx.stroke(new Path2D(commands));
-      }
+      strokeAccessPointIcon(ctx, ap.icon);
       ctx.restore();
       const label: string = apDisplayName(ap);
       const pad: number = font * 0.3;
       ctx.font = `600 ${this.labelFont()} sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      const chipWidth: number = ctx.measureText(label).width / vpRatio() + pad * 2;
+      // measureText() answers in the canvas's user space, which is exactly
+      // the plan units the chip is drawn in - the transform applies to both
+      // alike. No conversion: dividing by vpRatio() here (as an earlier
+      // version did) made the chip 1.9x too narrow, so the name spilled out
+      // of its dark background and vanished on the white plan.
+      const chipWidth: number = ctx.measureText(label).width + pad * 2;
       const chipHeight: number = font * 1.25 + pad * 2;
       const top: number = ap.y + half + size * 0.25;
       ctx.fillStyle = 'rgba(20, 24, 31, 0.85)';

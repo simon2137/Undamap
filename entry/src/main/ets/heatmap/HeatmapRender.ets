@@ -27,6 +27,7 @@ import { metricFormatter, percentageToRssi } from '../model/Format';
 import { accessPointName, sanitizeFilename } from '../model/Schema';
 import { SurveyStore } from '../store/SurveyStore';
 import { getLogger } from '../common/Log';
+import { strokeAccessPointIcon } from '../common/LucideIcons';
 
 const logger = getLogger('heatmap');
 
@@ -611,19 +612,7 @@ export class HeatmapRender {
       ctx.lineWidth = 2;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.roundRect(2, 14, 20, 8, 2);
-      ctx.stroke();
-      const paths: string[] = [
-        'M6.01 18H6',
-        'M10.01 18H10',
-        'M15 10v4',
-        'M17.84 7.17a4 4 0 0 0-5.66 0',
-        'M20.66 4.34a8 8 0 0 0-11.31 0',
-      ];
-      for (const commands of paths) {
-        ctx.stroke(new Path2D(commands));
-      }
+      strokeAccessPointIcon(ctx, ap.icon);
       ctx.restore();
       const label: string = accessPointName(ap);
       const pad: number = font * 0.3;
