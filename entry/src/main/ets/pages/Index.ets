@@ -47,16 +47,26 @@ struct Index {
   build() {
     Stack() {
       if (this.ready) {
-        // The shell is rebuilt when the language changes: an if-branch is the
-        // only way to make ArkUI throw the subtree away, and only then does
-        // every t() call in every tab run again. Changing .id alone does not
-        // recreate the component, so the header kept its old labels.
-        if (this.lang === 'en') {
-          AppShell({ themeEpoch: this.dark ? 1 : 0 })
-            .id('shell-en')
+        // The shell is rebuilt when the language or the theme changes: an
+        // if-branch is the only way to make ArkUI throw the subtree away, and
+        // only then does every t() and every palette() call in every tab run
+        // again. Neither is a tracked dependency of the UI: t() and palette()
+        // read a plain module state, so changing the language or `dark` alone
+        // only repaints the few attributes that bind to the state directly
+        // (the sun/moon glyph) and leaves every colour as it was. Changing
+        // .id alone does not recreate the component either.
+        if (this.lang === 'en' && this.dark) {
+          AppShell({ themeEpoch: 1 })
+            .id('shell-en-dark')
+        } else if (this.lang === 'en') {
+          AppShell({ themeEpoch: 0 })
+            .id('shell-en-light')
+        } else if (this.dark) {
+          AppShell({ themeEpoch: 1 })
+            .id('shell-zh-dark')
         } else {
-          AppShell({ themeEpoch: this.dark ? 1 : 0 })
-            .id('shell-zh')
+          AppShell({ themeEpoch: 0 })
+            .id('shell-zh-light')
         }
       } else {
         Column({ space: 8 }) {

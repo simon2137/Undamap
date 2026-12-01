@@ -2319,3 +2319,73 @@ x=551–573，而文字在 x=325–368 —— 中间空了 180px，看起来像"
 |---|---|
 | 静止（无指针） | 只剩名称文本，`123` / `Point_4` / `Point_5` / `Point_6` 干净无图标 ✓ |
 | 悬停第 1 行 | 只有该行出现灰底按钮 + 铅笔，其余行不受影响 ✓ |
+
+## 34. 深色主题点不动（Round U）
+
+用户报「深色主题无法切换」。点右上角的月亮后，图标变成了太阳（说明状态确实变了），
+但整个界面还是浅色。
+
+### 34.1 根因：`palette()` 不是响应式依赖
+
+`palette()` 的实现是：
+
+```ets
+export function palette(): Palette {
+  const dark: boolean = AppStorage.get<boolean>('dark') ?? false;
+  return paletteFor(dark);
+}
+```
+
+`AppStorage.get` 是**普通函数调用**，不是 `@StorageLink`/`@StorageProp` 那样的
+观察者。ArkUI 只在「构建函数里引用过的状态变量」变化时重跑对应的属性更新，
+而 `palette()` 的返回值没有和 `dark` 建立依赖关系。于是：
+
+- 直接写 `this.dark ? SUN : MOON` 的地方 → 会更新（图标换了）
+- 写 `palette().background` 的地方 → **不更新**（颜色没变）
+
+语言切换之所以看起来正常，是因为 `Index.build()` 里用了
+`if (this.lang === 'en')` 分支：`if` 条件变化会让 ArkUI **销毁并重建**
+整棵子树，重建时每个 `palette()` 都重新求值，颜色才跟着换。
+
+### 34.2 修复：让 `if` 分支同时区分主题
+
+`Index.ets` 原来只有「中文 / 英文」两个分支，`themeEpoch` 只是作为 `@Prop`
+传进去、并没有被任何分支条件使用（`@Prop` 变化只更新用到它的属性，
+同样带不动 `palette()`）。改成四种组合：
+
+```ets
+if (this.lang === 'en' && this.dark) {
+  AppShell({ themeEpoch: 1 }).id('shell-en-dark')
+} else if (this.lang === 'en') {
+  AppShell({ themeEpoch: 0 }).id('shell-en-light')
+} else if (this.dark) {
+  AppShell({ themeEpoch: 1 }).id('shell-zh-dark')
+} else {
+  AppShell({ themeEpoch: 0 }).id('shell-zh-light')
+}
+```
+
+`dark` 一变化，`if` 条件就换分支，子树重建，所有 `palette()` 重新求值。
+
+### 34.3 验收（2in1 模拟器 127.0.0.1:5557，3120×2080 / density 1.9）
+
+编译 0 ArkTS:ERROR。取页头像素作判据（浅色 `#F6F7F8`、深色 `#13151B`）：
+
+| 步骤 | 证据 | 页头像素 | 结果 |
+|---|---|---|---|
+| 初始（浅色） | `y0.jpeg` | `246 247 249` | 浅色 ✓ |
+| 点月亮 | `y1.jpeg` | `20 21 26` | 整窗转深色 ✓ |
+| 再点太阳 | `y2.jpeg` | `246 247 249` | 切回浅色 ✓ |
+| 深色下平面图 | `y5.jpeg` | — | 画布、卡片、测点标签全为深色配色 ✓ |
+| 深色下设置 | `y6.jpeg` | — | 分段卡片、开关、提示条均正确 ✓ |
+| 深色下热力图 | `y8.jpeg` | — | 侧栏、图例、色标正确 ✓ |
+| 深色下测点表 | `z2.jpeg` | — | 表头、行分隔线、AP 徽章、开关正确 ✓ |
+
+### 34.4 教训
+
+1. **`AppStorage.get()` 不是响应式读取。** 想让它参与重绘，必须换成
+   `@StorageLink`/`@StorageProp`，或者像 `t()` 一样靠 `if` 分支重建整棵树。
+2. **`@Prop` 传参不等于触发重算。** `themeEpoch` 传进去了但没被任何表达式
+   引用，等于没用；真正起作用的是 `if` 的条件本身。
+3. **一个主题/语言开关要同时管「文案」和「配色」时，用同一套重建机制。**
+   两套机制（一个响应式、一个不是）会让人以为"只有一部分生效"。
