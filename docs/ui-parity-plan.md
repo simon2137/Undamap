@@ -2554,3 +2554,79 @@ shadow: { radius: 24, color: '#181C252E', offsetX: 0, offsetY: 8 },
    这是 §35 的结论，本轮新写的弹层同样适用，否则颜色立刻回到浅灰。
 3. **对齐方式也是样式的一部分。** 上游 `align="start"` 让弹层左缘贴住
    触发器；`Placement.Bottom` 是居中对齐，宽弹层会明显偏右，一眼就能看出不对。
+
+## 37. 数字输入框的上下调节箭头
+
+### 37.1 问题
+
+用户指出：「所有填数字的框里光标划过或者选中应该都会显示上下调节的箭头」。
+在 Windows 上游里，每个数字框右侧确实有一对上下三角，悬停或聚焦时出现。
+
+### 37.2 根因
+
+这不是上游自己画的，是浏览器给的。上游的数字框是原生
+`<input type="number">`（`page-087234d10a9579e7.js` 里 `e5` 组件渲染
+`type:"number" inputMode:"decimal"`，`min`/`max`/`step` 一并传入），
+浏览器在它的右侧车道里绘制 spinner，并规定「悬停或聚焦才显示」。
+ArkUI 的 `TextInput` 没有任何等价控件，所以移植版的数字框看起来像死控件。
+
+### 37.3 做法
+
+新增 `NumberSpinner`（`components/Ui.ets`）：
+
+```ets
+Column() {
+  this.arrow(true)
+  this.arrow(false)
+}
+.width(16).height(28)
+.opacity(this.visible || this.hovered ? 1 : 0)   // 悬停或聚焦才出现
+.onHover((isHover: boolean) => { this.hovered = isHover; })
+```
+
+- 每个箭头 16×14，内部 `Polygon` 10×6 的三角，填充 `palette().mutedForeground`，
+  与浏览器 spinner 的灰度一致。
+- 点击按字段自己的 `step` 增减，`Math.round(next / step) * step` 对齐网格，
+  再用 `toFixed(decimalsOf(step))` 收回精度——否则 0.1 步进三次会得到
+  `0.30000000000000004`。最后 `clamp` 到 `[min, max]`。
+- 宿主字段把箭头车道用右内边距让出来，光标不会跑到箭头底下：
+  `NumberField` 36 高、`right: 24`；渐变的两个框 36 高、`right: 20`；
+  颜色选择器的 RGB 框 32 高、`right: 18`。
+
+接入的三处（覆盖全部数字框）：
+
+| 位置 | 字段 | step |
+|---|---|---|
+| `Ui.ets` `NumberField` | 热力图 min/max、最强/最弱不透明度、测速时长 | 调用方传入 |
+| `GradientEditor.ets` 停止点 | 位置、不透明度 | 0.05 / 0.1 |
+| `ColorPicker.ets` `ChannelField` | R / G / B | 1 |
+
+显示状态由宿主字段持有（`@State live`），`onHover` 与 `onFocus` 置真、
+`onBlur` 置假，再作为 `visible` 传给 `NumberSpinner`。
+
+### 37.4 验收（2in1 模拟器 127.0.0.1:5557，3120×2080 / density 1.9）
+
+编译 0 ArkTS:ERROR。
+
+| 场景 | 证据 | 结果 |
+|---|---|---|
+| 未聚焦时不显示箭头 | `s7.jpeg` | 三个不透明度框右侧干净 ✓ |
+| 聚焦后出现箭头 | `s8.jpeg` / `s8-crop.png` | 两枚三角，灰 `85 88 97` ✓ |
+| 点箭头步进（渐变位置） | `s9.jpeg` | 0 → 0.05，右侧说明同步为「5% 信号，约 -97 dBm」✓ |
+| 关弹窗后箭头消失 | `sb.jpeg` | ✓ |
+| 深色主题渐变位置框 | `u7.jpeg` / `u7c.png` | 箭头清晰，无白底 ✓ |
+| 深色主题递减 | `u8.jpeg` | 1 → 0.95 ✓ |
+| 不透明度 0.1 步进 | `uc.jpeg` | 0.7 → 0.8，只跳一格 ✓ |
+| RGB 通道框（最窄，56vp） | `ue.jpeg` / `ue-crop.png` | 箭头完整不挤，G 通道 86 → 87 且色板同步 ✓ |
+
+### 37.5 教训
+
+1. **先查上游是怎么实现的，再决定要不要画。** 这里上游「有箭头」并不是它
+   写了什么，而是原生控件的默认行为；移植时要复现的是**行为与观感**，
+   而不是去找上游并不存在的代码。
+2. **`opacity(0)` 比条件渲染更稳。** 用 `if` 包住箭头会让它从布局里消失，
+   宿主高度和光标位置都会跟着跳；用透明度隐藏，布局恒定，显示时也不会抖。
+3. **步进必须按 step 的精度收口。** 浮点累加在 0.1 这种步长上一定会脏，
+   `toFixed(decimalsOf(step))` 是最省事且可读的写法。
+4. **窄框要给箭头留出车道。** RGB 框只有 56vp 宽，若沿用原来的 `right: 4`，
+   三位数字会顶到箭头下面；改成 `right: 18` 后才正常。
