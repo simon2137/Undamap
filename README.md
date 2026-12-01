@@ -24,7 +24,7 @@ The whole app is ported, feature for feature, from the web app:
 | **Floor plan** | the plan on its dotted plate, tap-to-measure, dots coloured by signal with their percentage, zoom and pan (1×–8×, the same steps and limits), access point markers with names and notes, dragged to the right spot, the same hints and empty states |
 | **Heat maps** | the same maps, the same IDW interpolation (power 3, the same radius rules), the same colour gradient and the same fixed/automatic scales per map, reading labels, per-map PNG download with legend and caption |
 | **Survey points** | the same 23 columns (9 shown by default), sorting, filtering, inline rename, the Used switch, bulk use/ignore/delete, 25 rows per page, CSV and JSON export |
-| **Settings** | what to measure (signal only / signal and speed), the speed test server and its setup checklist, test duration, UDP tests, advanced iperf3 options, survey download/copy/delete, access point names, usage counts |
+| **Settings** | what to measure (signal only / signal and speed), the speed test server and its setup checklist, test duration, UDP tests, advanced iperf3 options, survey download/copy/delete, access point names |
 
 The survey files are **byte-compatible with the desktop app**: JSON with the
 same fields, field order and 2-space indentation, `meta.schemaVersion` 2, and
@@ -107,9 +107,10 @@ per app start.
 * **The speed test is a native iperf3 client**, not the iperf3 command line;
   see above.
 * **No sudo password row** (macOS/Linux only) and no macOS Location helper.
-* **Usage counts are local only.** The desktop app sends anonymous counts;
-  this port has no telemetry endpoint, so the section keeps its switch and
-  explanations without sending anything.
+* **No usage counts section.** The desktop app sends anonymous counts to its
+  own endpoint; this port has no telemetry sender at all, so the section would
+  have been a switch that changes nothing. It is left out rather than shown
+  dead.
 * **Downloaded heat maps are composed at the on-screen resolution** (the base
   raster is at the plan's full pixel size, the composed PNG is the rendered
   tile), because ArkUI's off-screen canvas cannot draw a colour-map image on
