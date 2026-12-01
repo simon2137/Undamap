@@ -26,7 +26,7 @@ import { fill, t } from '../common/I18n';
 const logger = getLogger('report');
 
 /* diagnostics.ts */
-const REPO_URL: string = 'https://github.com/hnykda/wifi-heatmapper';
+const REPO_URL: string = 'https://github.com/simon2137/Undamap';
 const ISSUE_TEMPLATE: string = 'bug_report.yml';
 const ISSUE_URL_MAX_LENGTH: number = 7500;
 const PASTE_HINT: string = 'Paste the copied diagnostics here.';

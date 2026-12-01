@@ -18,7 +18,7 @@ import { t } from '../common/I18n';
 
 const SITE: string = 'https://wifi-heatmapper.danielalder.cz';
 /** `diagnostics.ts:14`. */
-const RELEASES_URL: string = 'https://github.com/hnykda/wifi-heatmapper/releases';
+const RELEASES_URL: string = 'https://github.com/simon2137/Undamap/releases';
 
 
 /**

@@ -47,7 +47,7 @@ const logger = getLogger('shell');
 
 const TABS: string[] = ['Floor plan', 'Heat maps', 'Survey points', 'Settings'];
 const TAB_IDS: string[] = ['floorplan', 'heatmaps', 'points', 'settings'];
-const GITHUB_URL: string = 'https://github.com/hnykda/wifi-heatmapper';
+const GITHUB_URL: string = 'https://github.com/simon2137/Undamap';
 /** the web app shows the plan filter once there are more plans than this */
 const PLAN_FILTER_THRESHOLD: number = 6;
 
