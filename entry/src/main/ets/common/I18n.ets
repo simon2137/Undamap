@@ -92,7 +92,7 @@ export function pointsCount(count: number): string {
 /** The Chinese of every line, keyed by the English. */
 const ZH: Map<string, string> = new Map<string, string>([
   // ---------- shell ----------
-  ['Wi-Fi Heatmapper', 'Wi-Fi 热力图'],
+  ['Undamap', 'Undamap'],
   ['Floor plan', '平面图'],
   ['Heat maps', '热力图'],
   ['Survey points', '测点'],
@@ -480,8 +480,8 @@ const ZH: Map<string, string> = new Map<string, string>([
   ['Wi-Fi is off or not connected to a network.', 'Wi-Fi 已关闭或未连接网络。'],
   ['The system refused to scan again so soon after the last scan. Measure this spot again in a few seconds.',
     '系统拒绝了这次扫描：距上次扫描太近。请过几秒再测量这个点。'],
-  ['Wi-Fi Heatmapper needs the Location permission to read Wi-Fi networks. Allow it in Settings, then try again.',
-    'Wi-Fi 热力图需要位置权限才能读取 Wi-Fi 网络。请在系统设置中允许，然后重试。'],
+  ['Undamap needs the Location permission to read Wi-Fi networks. Allow it in Settings, then try again.',
+    'Undamap 需要位置权限才能读取 Wi-Fi 网络。请在系统设置中允许，然后重试。'],
   ['iperf3 is not installed on this computer, so the speed test was skipped. Install iperf3, or switch to signal only in Settings.',
     '本机没有安装 iperf3，因此跳过了测速。请安装 iperf3，或在设置中改为仅信号。'],
   ['Measurement cancelled', '测量已取消'],

@@ -15,7 +15,7 @@ import { t } from '../common/I18n';
 const logger = getLogger('iperf');
 
 /** A human version string, like `iperf3 --version`'s first line. */
-export const IPERF_VERSION: string = 'iperf3 3.17 (Wi-Fi Heatmapper native client)';
+export const IPERF_VERSION: string = 'iperf3 3.17 (Undamap native client)';
 
 export class IperfError extends Error {
   constructor(message: string) {

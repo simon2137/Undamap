@@ -1,5 +1,5 @@
 /**
- * AboutDialog.ets - "About Wi-Fi Heatmapper": what is running, where the data
+ * AboutDialog.ets - "About Undamap": what is running, where the data
  * lives, where to get help. Ported from
  * reference/upstream/src/components/layout/AboutDialog.tsx (§4.1 of the
  * spec): the same title, description, facts list and closing paragraph.
@@ -69,7 +69,7 @@ export struct AboutDialog {
   build() {
     ModalFrame({
       visible: this.visible,
-      title: t('Wi-Fi Heatmapper'),
+      title: t('Undamap'),
       description: t('Measures Wi-Fi signal strength, and optionally speed, where you stand, ') +
         t('and draws heat maps on your floor plan. Your surveys stay on this computer.'),
       maxWidth: 448,

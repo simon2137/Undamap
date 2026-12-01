@@ -278,7 +278,7 @@ export struct AppShell {
               color: palette().foreground,
               dotColor: palette().brand,
             })
-            Text(t('Wi-Fi Heatmapper'))
+            Text(t('Undamap'))
               .fontSize(15)
               .fontWeight(600)
               .letterSpacing(-0.3)

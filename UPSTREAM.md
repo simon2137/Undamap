@@ -1,6 +1,6 @@
 # Upstream
 
-This app is a HarmonyOS port of **wifi-heatmapper**:
+**Undamap** is a HarmonyOS port of **wifi-heatmapper**:
 
 | | |
 | --- | --- |

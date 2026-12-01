@@ -70,7 +70,7 @@ struct Index {
         }
       } else {
         Column({ space: 8 }) {
-          Text(t('Wi-Fi Heatmapper'))
+          Text(t('Undamap'))
             .fontSize(18)
             .fontWeight(FontWeight.Bold)
             .fontColor(palette().foreground)

@@ -2,7 +2,7 @@
   "string": [
     {
       "name": "module_desc",
-      "value": "Wi-Fi Heatmapper: see where your Wi-Fi is weak."
+      "value": "Undamap: see where your Wi-Fi is weak."
     },
     {
       "name": "EntryAbility_desc",
@@ -10,7 +10,7 @@
     },
     {
       "name": "EntryAbility_label",
-      "value": "Wi-Fi Heatmapper"
+      "value": "Undamap"
     },
     {
       "name": "wifi_permission_reason",

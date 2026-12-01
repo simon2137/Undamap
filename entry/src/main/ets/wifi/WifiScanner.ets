@@ -67,7 +67,7 @@ function scanRejectedMessage(): string {
   return t('The system refused to scan again so soon after the last scan. Measure this spot again in a few seconds.');
 }
 function locationMessage(): string {
-  return t('Wi-Fi Heatmapper needs the Location permission to read Wi-Fi networks. Allow it in Settings, then try again.');
+  return t('Undamap needs the Location permission to read Wi-Fi networks. Allow it in Settings, then try again.');
 }
 
 export class WifiScanner {

@@ -1,8 +1,8 @@
-# Wi-Fi Heatmapper for HarmonyOS
+# Undamap — Wi-Fi heat maps for HarmonyOS
 
-**See where your Wi-Fi is weak — on your tablet or 2-in-1.**
+**Undamap tells you where your Wi-Fi is weak — on your tablet or 2-in-1.**
 
-This is a native HarmonyOS (ArkTS/ArkUI) port of
+Undamap is a native HarmonyOS (ArkTS/ArkUI) port of
 [wifi-heatmapper](https://github.com/hnykda/wifi-heatmapper) by Daniel Alder.
 Walk around with the device and tap where you stand on your floor plan: the
 app measures the Wi-Fi signal there (and optionally the real speed through a
