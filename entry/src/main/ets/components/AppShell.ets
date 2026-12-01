@@ -64,6 +64,9 @@ export struct AppShell {
   @StorageLink('rev') @Watch('onChanged') rev: number = 0;
   @StorageLink('tab') @Watch('onChanged') tab: number = 0;
   @StorageLink('dark') @Watch('onChanged') dark: boolean = false;
+  /** Insets of the two system bars, in vp (the window is edge to edge). */
+  @StorageLink('safeTop') safeTop: number = 0;
+  @StorageLink('safeBottom') safeBottom: number = 0;
   @State private pickerOpen: boolean = false;
   @State private planFilter: string = '';
   @State private modeOpen: boolean = false;
@@ -349,8 +352,8 @@ export struct AppShell {
           }
         }
         .width('100%')
-        .height(56)
-        .padding({ left: 24, right: 24 })
+        .height(56 + this.safeTop)
+        .padding({ left: 24, right: 24, top: this.safeTop })
         .border({ width: { bottom: 1 }, color: palette().border })
         .backgroundColor(palette().background)
 
@@ -370,7 +373,7 @@ export struct AppShell {
           }
           .width('100%')
           .constraintSize({ maxWidth: 1440 })
-          .padding({ left: 24, right: 24, top: 24, bottom: 96 })
+          .padding({ left: 24, right: 24, top: 24, bottom: 96 + this.safeBottom })
           .alignItems(HorizontalAlign.Start)
         }
         .layoutWeight(1)
@@ -416,7 +419,7 @@ export struct AppShell {
           .borderWidth(1)
           .borderColor(palette().border)
           .shadow({ radius: 8, color: '#22000000', offsetY: 2 })
-          .margin({ right: 16, bottom: 16 })
+          .margin({ right: 16, bottom: 16 + this.safeBottom })
           .onClick(() => {
             this.helpOpen = true;
           })

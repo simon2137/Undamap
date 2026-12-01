@@ -3,12 +3,13 @@
  */
 import { common } from '@kit.AbilityKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
+import { window } from '@kit.ArkUI';
 import { AppStore } from '../store/AppStore';
 import { SurveyStore, APP_VERSION } from '../store/SurveyStore';
 import { AppShell } from '../components/AppShell';
 import { WifiScanner } from '../wifi/WifiScanner';
 import { iperf3Version } from '../wifi/Iperf';
-import { palette } from '../components/Ui';
+import { palette, vpRatio } from '../components/Ui';
 import { initLang, t } from '../common/I18n';
 
 @Entry
@@ -36,11 +37,36 @@ struct Index {
       initLang(context).catch(() => {
       });
       this.ready = true;
+      this.readSystemInsets();
       WifiScanner.ensurePermissions(context).catch(() => {
         // denied: measurements show the reason
       });
     } catch (e) {
       this.failed = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  /**
+   * The window is edge to edge (EntryAbility turns on the full-screen layout),
+   * so the page must know how tall the status bar and the navigation indicator
+   * are: the header is pushed down by the first, the content keeps clear of the
+   * second. Both are published in vp for the shell to pad with.
+   */
+  private readSystemInsets(): void {
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      window.getLastWindow(context).then((win: window.Window) => {
+        const status: window.AvoidArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
+        const nav: window.AvoidArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
+        const density: number = vpRatio();
+        AppStorage.setOrCreate<number>('safeTop', status.topRect.height / density);
+        AppStorage.setOrCreate<number>('safeBottom',
+          Math.max(nav.bottomRect.height, nav.topRect.height) / density);
+      }).catch(() => {
+      });
+    } catch (e) {
+      AppStorage.setOrCreate<number>('safeTop', 0);
+      AppStorage.setOrCreate<number>('safeBottom', 0);
     }
   }
 
@@ -86,6 +112,9 @@ struct Index {
     .width('100%')
     .height('100%')
     .backgroundColor(palette().background)
+    // The page fills the whole window, under both system bars; the shell pads
+    // its own content by the two insets instead.
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .onAreaChange((oldValue: Area, newValue: Area) => {
       AppStorage.setOrCreate<number>('windowHeight', Number(newValue.height));
       AppStorage.setOrCreate<number>('windowWidth', Number(newValue.width));

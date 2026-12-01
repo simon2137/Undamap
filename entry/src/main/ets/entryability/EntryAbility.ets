@@ -34,9 +34,13 @@ export default class EntryAbility extends UIAbility {
       }
       try {
         const mainWindow = windowStage.getMainWindowSync();
-        mainWindow.setWindowLayoutFullScreen(false);
+        // Draw edge to edge: the page then paints under the status bar and the
+        // navigation bar, and Index/AppShell add the insets back as padding, so
+        // no system-coloured band is left at the bottom of the window.
+        mainWindow.setWindowLayoutFullScreen(true);
         mainWindow.setWindowSystemBarProperties({
           statusBarContentColor: '#000000',
+          navigationBarContentColor: '#000000',
         });
       } catch (e) {
         hilog.warn(DOMAIN, 'WHM/ability', 'Window setup failed: %{public}s', JSON.stringify(e));
