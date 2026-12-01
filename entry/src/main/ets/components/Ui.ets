@@ -495,6 +495,10 @@ export struct SwitchRow {
                 }
               },
               popupColor: palette().popover,
+              // The default COMPONENT_ULTRA_THICK blur washes the popover
+              // colour out to a light grey, so dark-theme text ended up
+              // white on near-white.
+              backgroundBlurStyle: BlurStyle.NONE,
             })
             .onClick(() => {
               this.showHelp = true;
@@ -688,6 +692,10 @@ export struct HelpDot {
         }
       },
       popupColor: palette().popover,
+      // The default COMPONENT_ULTRA_THICK blur washes the popover colour
+      // out to a light grey, so dark-theme text ended up white on
+      // near-white.
+      backgroundBlurStyle: BlurStyle.NONE,
     })
   }
 }

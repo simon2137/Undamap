@@ -1050,6 +1050,9 @@ export struct PointsTab {
         }
       },
       popupColor: palette().popover,
+      // The default COMPONENT_ULTRA_THICK blur washes the popover colour out
+      // to a light grey, so dark-theme text ended up white on near-white.
+      backgroundBlurStyle: BlurStyle.NONE,
       radius: RADIUS_MD,
     })
   }

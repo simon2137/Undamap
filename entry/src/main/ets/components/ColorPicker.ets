@@ -594,6 +594,9 @@ export struct ColorField {
       enableArrow: false,
       radius: 8,
       popupColor: palette().popover,
+      // The default COMPONENT_ULTRA_THICK blur washes the popover colour out
+      // to a light grey, so dark-theme text ended up white on near-white.
+      backgroundBlurStyle: BlurStyle.NONE,
       onStateChange: (event) => {
         if (!event.isVisible) {
           this.open = false;
