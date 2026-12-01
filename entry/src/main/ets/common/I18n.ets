@@ -270,15 +270,9 @@ const ZH: Map<string, string> = new Map<string, string>([
   ['No extra options', '无额外参数'],
   ['Click Test connection to check.', '点击“测试连接”进行检查。'],
 
-  // ---------- access point names / usage counts ----------
+  // ---------- access point names ----------
   ['Access point names', '接入点名称'],
   ['No access points named yet.', '还没有命名任何接入点。'],
-  ['Usage counts', '使用统计'],
-  ['Send anonymous usage counts', '发送匿名使用统计'],
-  ['Nothing sent from this computer yet.', '本机尚未发送任何数据。'],
-  ['Why', '为什么'],
-  ['Anonymous counts of installs, app starts and measurements. Never network names, addresses or results.',
-    '仅统计安装、启动和测量次数，绝不包含网络名称、地址或结果。'],
 
   // ---------- dialogs ----------
   ['Report a problem', '报告问题'],
@@ -368,8 +362,6 @@ const ZH: Map<string, string> = new Map<string, string>([
   ['Mesh node or extender', 'Mesh 节点或扩展器'],
   ['Outdoor access point', '室外接入点'],
   ['Off', '关闭'],
-  ['On. Saved for this computer, not in your surveys.', '已开启。仅保存在本机，不写入调查文件。'],
-  ['Off: you turned it off here.', '已关闭：你在这里把它关掉了。'],
   ['mock (synthetic readings)', '模拟（合成读数）'],
   ['not available', '不可用'],
   ['the HarmonyOS WLAN API (wifiManager)', 'HarmonyOS 无线局域网接口（wifiManager）'],
@@ -445,10 +437,6 @@ const ZH: Map<string, string> = new Map<string, string>([
     'MAC 地址有 12 位十六进制数字，例如 9E:05:D6:96:E8:30，或以 * 结尾'],
   ['End a MAC address with * to match every address that starts with it.',
     'MAC 地址以 * 结尾可匹配所有以该前缀开头的地址。'],
-  ['Anonymous counts of installs, app starts and measurements. Never network names, addresses or results.',
-    '仅匿名统计安装、启动和测量次数，绝不包含网络名称、地址或结果。'],
-  ['I build wifi-heatmapper on my own, and I only keep working on it if people actually use it. Anonymous counts of installs, app starts and measurements tell me that, and honestly keep me motivated. Nothing identifies you: no IP address is stored, and no network names or results are sent. You can turn it off any time.',
-    'wifi-heatmapper 是我一个人开发的，只有确实有人在用，我才会继续做下去。匿名的安装、启动和测量次数能告诉我这一点，也确实让我更有动力。这些数据不会识别到你：不保存 IP 地址，也不发送网络名称或结果。你可以随时关闭。'],
 
   // ---------- measurement panel ----------
   ['Starting', '正在开始'],

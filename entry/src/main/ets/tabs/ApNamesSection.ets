@@ -50,6 +50,7 @@ export struct ApNamesSection {
     FormSection({
       title: t('Access point names'),
       description: t(DESCRIPTION),
+      last: true,
     }) {
       Column({ space: 8 }) {
         if (this.rev >= 0 && this.names.length === 0) {

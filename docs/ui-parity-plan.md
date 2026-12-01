@@ -2693,3 +2693,55 @@ Column() {
 3. **`toFixed` 的位数要选「够剥噪声」，不要选「刚好等于精度」。**
    用 `toFixed(decimalsOf(step))` 会顺带把 0.35 变成 0.4（step 0.1 时只留一位），
    等于又做了一次取整。固定 6 位只解决 `0.7 + 0.1` 这类二进制误差。
+
+## 39. 删除设置页的「使用统计」区块
+
+### 39.1 决定
+
+用户要求：「删除设置-使用统计的所有内容」。整个 `Usage counts` 区块从设置页移除，
+不是隐藏、不是置灰。
+
+### 39.2 为什么可以直接删，而不是保留一个开关
+
+上游 `src/components/UsageCountsSettings.tsx` 是真的会发遥测：开关控制
+`POST /api/usage` 的匿名计数，页面上那句「本机尚未发送任何数据」也是真实状态。
+
+移植版从来没有实现发送端——`UsageCountsSection.ets` 的头注释就写着
+「The port has no telemetry sender - there is no usage-counts endpoint to call」，
+开关只把 `usageCountsEnabled` 写进 `AppStorage`，没有任何消费者读它。
+也就是说这一整块在鸿蒙版里是**零功能的装饰**，删掉不会改变任何行为，
+也不存在「用户以为关掉了但其实还在上报」的风险（本来就没上报）。
+
+### 39.3 改了什么
+
+| 文件 | 动作 |
+|---|---|
+| `entry/src/main/ets/tabs/UsageCountsSection.ets` | 整文件删除（109 行） |
+| `entry/src/main/ets/tabs/SettingsTab.ets` | 去掉 import 与 `UsageCountsSection()` 调用；头注释补一句说明为什么没有这一块 |
+| `entry/src/main/ets/tabs/ApNamesSection.ets` | 承接末区块角色，`FormSection` 加 `last: true`，去掉底部分隔线 |
+| `entry/src/main/ets/common/I18n.ets` | 删掉 8 条只服务于该区块的文案键（标题、开关、状态两态、Why、两段说明） |
+
+`AppStorage` 里遗留的 `usageCountsEnabled` 无需清理：没有任何代码读它，
+下次启动也不会被写入。
+
+### 39.4 验收（2in1 模拟器 127.0.0.1:5557）
+
+编译 0 ArkTS:ERROR。
+
+| 场景 | 证据 | 结果 |
+|---|---|---|
+| 浅色主题滚到底 | `.cache/rs/s7.jpeg` | 「接入点名称」为最后一块，下面直接是空白 ✓ |
+| 深色主题滚到底 | `.cache/rs/sa.jpeg` | 同上，无残留白底/分割线 ✓ |
+| 中文界面 | `s7.jpeg` | 无「使用统计」字样 ✓ |
+| 英文界面 | `s6.jpeg` → 切英文 | 无 "Usage counts" 字样 ✓ |
+| 版式 | `s7.jpeg` | 高级标题、接入点名称、末尾留白间距与删除前一致 ✓ |
+
+### 39.5 教训
+
+1. **删之前先确认它到底做了什么。** 这块的注释已经写明没有发送端，所以是
+   「删掉没有副作用」而不是「删掉会丢功能」；如果它真的在发请求，正确做法是
+   先停发送、再删界面。
+2. **`last: true` 是布局契约，不是装饰。** 末区块靠它去掉底部分隔线；
+   删掉最后一个区块时必须把它交给新的末区块，否则页面底部会多出一条悬空的线。
+3. **文案键要跟着一起删。** 留着不用的翻译键不会报错，但会让「这条文案在
+   哪里用」变成假线索，下一个人搜 `Usage counts` 会搜到一条死记录。

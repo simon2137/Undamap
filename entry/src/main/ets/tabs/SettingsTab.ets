@@ -1,11 +1,14 @@
 /**
  * SettingsTab.ets - the Settings tab: Measurement (with the speed test),
- * This survey, the Advanced heading, Access point names and Usage counts.
+ * This survey, the Advanced heading and Access point names.
  *
  * Ported from src/components/SettingsEditor.tsx. The web app's sudo password
  * row (macOS/Linux) has no counterpart here and is deliberately absent: the
  * device reads its own Wi-Fi signal and the speed test is a native client, so
  * there is no password to ask for.
+ *
+ * Usage counts is also absent: the port has no telemetry sender, so the
+ * section only held a switch that changed nothing.
  *
  * Content only: the shell adds the page header and the padding.
  */
@@ -26,7 +29,6 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { SpeedSettings } from './SpeedSettings';
 import { CopySettingsDialog } from './CopySettingsDialog';
 import { ApNamesSection } from './ApNamesSection';
-import { UsageCountsSection } from './UsageCountsSection';
 import { exportSurveyJson } from './ExportActions';
 import { COPY, DOWNLOAD, TRASH_2 } from '../common/Icons';
 import { Lang, currentLang, fill, setLang, t } from '../common/I18n';
@@ -68,7 +70,6 @@ export struct SettingsTab {
         this.languageSection()
         this.advancedHeading()
         ApNamesSection()
-        UsageCountsSection()
       }
       // The web app centres the settings in a max-w-5xl (1024px) column.
       .constraintSize({ maxWidth: 1024 })
