@@ -187,11 +187,13 @@ export struct AppButton {
   @Prop iconSymbol: string = '';
   @Prop iconPath: string = '';
   @Prop iconSize: number = 16;
+  /** the gap between the icon and the label; the web's buttons use `gap-2` (8) */
+  @Prop gap: number = 6;
   @Prop disabled: boolean = false;
   onTap: () => void = () => {};
 
   build() {
-    Row({ space: 6 }) {
+    Row({ space: this.gap }) {
       if (this.iconSymbol !== '' || this.iconPath !== '') {
         AppIcon({
           symbol: this.iconSymbol,

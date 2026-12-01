@@ -32,11 +32,13 @@ import {
   NumberField,
   SectionTitle,
   SliderRow,
+  TEXT_BASE,
   TEXT_LG,
   TEXT_SM,
   TEXT_XS,
   palette,
 } from '../components/Ui';
+import { RADIUS_MD, withAlpha } from '../common/Theme';
 import { GradientEditor } from '../components/GradientEditor';
 import { ColorField } from '../components/ColorPicker';
 import { saveBinaryFile } from '../common/Files';
@@ -51,8 +53,13 @@ import {
   scanMapSpecs,
   scannedNetworks,
 } from '../model/NearbyNetworks';
-import { CHEVRON_DOWN, DOWNLOAD, FLASK_CONICAL, MAXIMIZE_2, X } from '../common/Icons';
+import { CHEVRON_DOWN, DOWNLOAD, FLASK_CONICAL, MAXIMIZE, MAXIMIZE_2, X, ZOOM_IN, ZOOM_OUT } from '../common/Icons';
 import { fill, pointsCount, t } from '../common/I18n';
+
+/** The zoom range and the button steps, the same numbers as lib/zoom-pan.ts. */
+const MIN_ZOOM: number = 1;
+const MAX_ZOOM: number = 8;
+const ZOOM_STEPS: number[] = [1, 1.5, 2, 3, 4, 6, 8];
 
 
 const METRIC_ORDER: string[] = [
@@ -464,6 +471,361 @@ struct HeatmapTileView {
         this.redraw();
       }
     })
+  }
+}
+
+/**
+ * The enlarged map: upstream's HeatmapModal + ZoomPanViewport.
+ *
+ * The dialog is `max-h-[92vh] w-[min(96vw,1400px)] p-4 sm:p-6` (HeatmapModal
+ * :26), its header is one row with the title on the left and an outline
+ * "Download PNG" button on the right, and the picture sits in a frame that is
+ * `rounded-md bg-white` with the zoom controls in its top-right corner. The
+ * frame shows the image *fitted* to the space left over after the header and
+ * the dialog's padding (useZoomPan's `maxHeight: h * 0.92 - 110`), and zoom is
+ * relative to that fit - 100% means "fits", not "one image pixel per vp".
+ */
+@Component
+struct EnlargedHeatmap {
+  @Prop @Watch('onChanged') item: MapRender = {
+    spec: { key: '', metric: '', property: '', title: '' },
+    title: '',
+    basePath: '',
+    png: null,
+    geometry: { w: 0, h: 0, fontPx: 0, legendBar: 0, legendWidth: 0, captionH: 0, margin: 0, outW: 0, outH: 0 },
+    data: [],
+    range: null,
+    count: 0,
+    error: '',
+  };
+  @Prop @Watch('onChanged') asPercentage: boolean = true;
+  @StorageLink('rev') @Watch('onChanged') rev: number = 0;
+  /** the window, which is what upstream's `96vw` / `92vh` are measured against */
+  @StorageLink('windowWidth') @Watch('onChanged') windowWidth: number = 1440;
+  @StorageLink('windowHeight') @Watch('onChanged') windowHeight: number = 800;
+
+  /** the fitted frame, in vp: the image's aspect at the space it is given */
+  @State private frameW: number = 0;
+  @State private frameH: number = 0;
+  @State private zoom: number = 1;
+  @State private cx: number = 0;
+  @State private cy: number = 0;
+
+  private ctx: CanvasRenderingContext2D =
+    new CanvasRenderingContext2D(new RenderingContextSettings(true));
+  private lastPanX: number = 0;
+  private lastPanY: number = 0;
+  private pinchBase: number = 1;
+
+  onChanged(): void {
+    this.fitFrame();
+    this.redraw();
+  }
+
+  aboutToAppear(): void {
+    this.fitFrame();
+  }
+
+  private aspect(): number {
+    const geometry: HeatmapGeometry = this.item.geometry;
+    return geometry.outW > 0 && geometry.outH > 0 ? geometry.outW / geometry.outH : 4 / 3;
+  }
+
+  /** The largest frame of the image's aspect that fits the room available. */
+  private fitFrame(): void {
+    // Upstream sizes the viewport against the *window*, not against whatever
+    // the layout happened to hand down: `w-[min(96vw,1400px)]` for the dialog
+    // and `maxHeight: h * 0.92 - 110` for the picture (useZoomPan). Measuring
+    // the content box instead made the frame as tall as its own aspect asked
+    // for, so a wide map pushed the dialog past its 92vh and got clipped.
+    const pad: number = this.windowWidth >= 640 ? 24 : 16;
+    const availW: number = Math.min(this.windowWidth * 0.96, 1400) - pad * 2;
+    const availH: number = Math.max(200, this.windowHeight * 0.92 - 110);
+    if (availW <= 0 || availH <= 0) {
+      return;
+    }
+    const aspect: number = this.aspect();
+    let w: number = availW;
+    let h: number = w / aspect;
+    if (h > availH) {
+      h = availH;
+      w = h * aspect;
+    }
+    this.frameW = Math.max(1, Math.round(w));
+    this.frameH = Math.max(1, Math.round(h));
+    if (this.zoom <= 1) {
+      this.cx = this.item.geometry.outW / 2;
+      this.cy = this.item.geometry.outH / 2;
+    }
+  }
+
+  private clampZoom(zoom: number): number {
+    if (!Number.isFinite(zoom)) {
+      return MIN_ZOOM;
+    }
+    return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+  }
+
+  private clampView(zoom: number, cx: number, cy: number): number[] {
+    const z: number = this.clampZoom(zoom);
+    const hw: number = this.item.geometry.outW / (2 * z);
+    const hh: number = this.item.geometry.outH / (2 * z);
+    const x: number = Number.isFinite(cx)
+      ? Math.min(this.item.geometry.outW - hw, Math.max(hw, cx)) : this.item.geometry.outW / 2;
+    const y: number = Number.isFinite(cy)
+      ? Math.min(this.item.geometry.outH - hh, Math.max(hh, cy)) : this.item.geometry.outH / 2;
+    return [z, x, y];
+  }
+
+  private stepZoom(direction: number): void {
+    let target: number = this.zoom;
+    if (direction > 0) {
+      for (const step of ZOOM_STEPS) {
+        if (step > this.zoom + 1e-6) {
+          target = step;
+          break;
+        }
+      }
+    } else {
+      for (let i = ZOOM_STEPS.length - 1; i >= 0; i--) {
+        if (ZOOM_STEPS[i] < this.zoom - 1e-6) {
+          target = ZOOM_STEPS[i];
+          break;
+        }
+      }
+    }
+    const view: number[] = this.clampView(target, this.cx, this.cy);
+    this.zoom = view[0];
+    this.cx = view[1];
+    this.cy = view[2];
+    this.redraw();
+  }
+
+  private resetView(): void {
+    this.zoom = MIN_ZOOM;
+    this.cx = this.item.geometry.outW / 2;
+    this.cy = this.item.geometry.outH / 2;
+    this.redraw();
+  }
+
+  /**
+   * The same picture the tile draws, at zoom and pan.
+   *
+   * `drawAll` composes plan + heat + labels + legend + caption in the image's
+   * own pixels, so the enlarged view is that image transformed, not a second
+   * renderer: one code path, one appearance.
+   */
+  private redraw(): void {
+    const doc: SurveyDocument | null = AppStore.doc;
+    const geometry: HeatmapGeometry = this.item.geometry;
+    if (doc === null || geometry.outW <= 0 || this.frameW <= 0 || this.frameH <= 0) {
+      return;
+    }
+    const ctx = this.ctx;
+    ctx.clearRect(0, 0, this.frameW, this.frameH);
+    const scale: number = this.viewScale();
+    ctx.save();
+    // Only the pan is applied here. The zoom is handed to `drawAll` as a
+    // larger display size, so that it scales the canvas itself - `ctx.scale`
+    // never touches `ctx.font`, and doing the zoom out here would leave the
+    // reading labels and the legend type at 100% while the picture grew.
+    ctx.translate(this.frameW / 2 - this.cx * scale, this.frameH / 2 - this.cy * scale);
+    HeatmapRender.drawAll(ctx, doc, this.item, this.asPercentage,
+      geometry.outW * scale, geometry.outH * scale, false);
+    ctx.restore();
+  }
+
+  /** vp per composed-image pixel at the current zoom. */
+  private viewScale(): number {
+    const geometry: HeatmapGeometry = this.item.geometry;
+    if (geometry.outW <= 0) {
+      return 0;
+    }
+    return (this.frameW / geometry.outW) * this.zoom;
+  }
+
+  /** Where the plan+heat raster sits inside the frame, in vp. */
+  private rasterLeft(): number {
+    const scale: number = this.viewScale();
+    return this.frameW / 2 - this.cx * scale + this.item.geometry.margin * scale;
+  }
+
+  private rasterTop(): number {
+    const scale: number = this.viewScale();
+    return this.frameH / 2 - this.cy * scale + this.item.geometry.margin * scale;
+  }
+
+  build() {
+    Column({ space: 16 }) {
+      // DialogHeader: `flex-row items-center justify-between gap-4 pr-8`
+      Row({ space: 16 }) {
+        Text(this.item.title)
+          .fontSize(TEXT_BASE)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(palette().foreground)
+          .layoutWeight(1)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        AppButton({
+          label: t('Download PNG'),
+          variant: 'outline',
+          small: true,
+          iconPath: DOWNLOAD,
+          iconSize: 14,
+          gap: 8,
+          onTap: () => {
+            this.savePng();
+          },
+        })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+      // `pr-8` leaves the dialog's own close button its corner
+      .padding({ right: 32 })
+
+      Stack({ alignContent: Alignment.TopStart }) {
+        // The plan + heat layer is a raster file, not something the canvas
+        // draws (see HeatmapTileView: the canvas paints only the layers above
+        // it). Without this Image the enlarged view had the legend, the
+        // captions and the readings floating on white. It is placed with the
+        // same transform the canvas uses, so the two stay locked together.
+        if (this.item.basePath !== '') {
+          Image('file://' + this.item.basePath)
+            .position({ x: this.rasterLeft(), y: this.rasterTop() })
+            .width(this.item.geometry.w * this.viewScale())
+            .height(this.item.geometry.h * this.viewScale())
+            .objectFit(ImageFit.Fill)
+            .interpolation(ImageInterpolation.High)
+            .draggable(false)
+        }
+        Canvas(this.ctx)
+          .width(this.frameW)
+          .height(this.frameH)
+          .onReady(() => {
+            this.redraw();
+          })
+          .gesture(
+            GestureGroup(GestureMode.Exclusive,
+              PanGesture({ fingers: 1 })
+                .onActionStart(() => {
+                  this.lastPanX = 0;
+                  this.lastPanY = 0;
+                })
+                .onActionUpdate((event: GestureEvent) => {
+                  if (this.zoom <= MIN_ZOOM) {
+                    return;
+                  }
+                  const scale: number = (this.frameW / this.item.geometry.outW) * this.zoom;
+                  const view: number[] = this.clampView(this.zoom,
+                    this.cx - (event.offsetX - this.lastPanX) / scale,
+                    this.cy - (event.offsetY - this.lastPanY) / scale);
+                  this.cx = view[1];
+                  this.cy = view[2];
+                  this.lastPanX = event.offsetX;
+                  this.lastPanY = event.offsetY;
+                  this.redraw();
+                }),
+              PinchGesture({ fingers: 2 })
+                .onActionStart(() => {
+                  this.pinchBase = this.zoom;
+                })
+                .onActionUpdate((event: GestureEvent) => {
+                  // `event.scale` is relative to the start of the pinch, not to
+                  // the previous frame, so it multiplies the zoom the gesture
+                  // began at.
+                  const view: number[] = this.clampView(this.pinchBase * event.scale, this.cx, this.cy);
+                  this.zoom = view[0];
+                  this.cx = view[1];
+                  this.cy = view[2];
+                  this.redraw();
+                }),
+            ),
+          )
+
+        // ZoomControls: `absolute right-2 top-2 rounded-md border bg-popover/95
+        // p-0.5 shadow-float`, h-7 w-7 buttons with h-4 w-4 icons and no border
+        // of their own.
+        Row({ space: 2 }) {
+          IconButton({
+            path: ZOOM_OUT,
+            buttonSize: 28,
+            iconSize: 16,
+            bg: '#00000000',
+            disabled: this.zoom <= MIN_ZOOM,
+            onTap: () => {
+              this.stepZoom(-1);
+            },
+          })
+          Text(formatZoom(this.zoom))
+            .fontSize(TEXT_XS)
+            .fontColor(palette().mutedForeground)
+            .width(44)
+            .textAlign(TextAlign.Center)
+          IconButton({
+            path: ZOOM_IN,
+            buttonSize: 28,
+            iconSize: 16,
+            bg: '#00000000',
+            disabled: this.zoom >= MAX_ZOOM,
+            onTap: () => {
+              this.stepZoom(1);
+            },
+          })
+          IconButton({
+            path: MAXIMIZE,
+            buttonSize: 28,
+            iconSize: 16,
+            bg: '#00000000',
+            disabled: this.zoom <= MIN_ZOOM,
+            onTap: () => {
+              this.resetView();
+            },
+          })
+        }
+        .padding(2)
+        .borderRadius(RADIUS_MD)
+        .backgroundColor(withAlpha(palette().popover, 0.95))
+        .borderWidth(1)
+        .borderColor(palette().border)
+        .position({ x: this.frameW - 138, y: 8 })
+        .opacity(this.frameW > 170 ? 1 : 0)
+      }
+      .width(this.frameW)
+      .height(this.frameH)
+      // ZoomPanViewport: `rounded-md bg-white` — the frame, not the canvas,
+      // carries the white and the clip, so the raster image inside is clipped
+      // by the same corner.
+      .backgroundColor('#FFFFFF')
+      .borderRadius(RADIUS_MD)
+      .clip(true)
+    }
+    .width('100%')
+    // ZoomPanViewport centres the frame in the dialog (`relative mx-auto`):
+    // the dialog is 96vw wide whatever the image's aspect, so a narrow map
+    // would otherwise sit hard against the left edge with a band of empty
+    // dialog beside it.
+    .alignItems(HorizontalAlign.Center)
+  }
+
+  /** The composed map as a PNG, saved where the user chooses. */
+  private async savePng(): Promise<void> {
+    try {
+      // Upstream's modal downloads the map's own PNG (`downloadImage(src,
+      // ...)`) - the full-resolution composed image, not a screenshot of the
+      // frame it happens to be shown in. `item.png` is exactly those bytes.
+      const bytes: Uint8Array | null = this.item.png;
+      if (bytes === null) {
+        AppStore.toast(t('Could not save the image: {error}')
+          .replace('{error}', t('the map has not finished rendering')));
+        return;
+      }
+      const context = getContext(this) as common.UIAbilityContext;
+      const name: string = this.item.title.replace(/[^\w]+/g, '_') + '.png';
+      await saveBinaryFile(context, name, bytes, 'image/png');
+    } catch (e) {
+      AppStore.toast(fill(t('Could not save the image: {error}'),
+        { 'error': e instanceof Error ? e.message : String(e) }));
+    }
   }
 }
 
@@ -1704,57 +2066,77 @@ export struct HeatmapsTab {
     .alignItems(HorizontalAlign.Start)
   }
 
+  /**
+   * The enlarged view, as upstream's Dialog: `w-[min(96vw,1400px)]
+   * max-h-[92vh] max-w-none p-4 sm:p-6`, a white `bg-background` card with
+   * `border`, `sm:rounded-lg` and the close X at `right-4 top-4`.
+   *
+   * Upstream sizes the dialog in CSS pixels against the window; here the
+   * window is in vp, and the 1400px cap only matters on a very wide screen —
+   * 96% of the window is what the 2in1 and the tablet both get.
+   */
   @Builder
   private enlargeBuilder() {
+    // The backdrop: `bg-foreground/40 backdrop-blur-[2px]` (dialog.tsx). A
+    // bindContentCover's own background is transparent, so without this the
+    // tab stayed fully legible behind the dialog.
     Column() {
-      Row() {
-        Text(this.enlargedTitle())
-          .fontSize(TEXT_LG)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(palette().foreground)
-          .layoutWeight(1)
-        IconButton({
-          path: X,
-          buttonSize: 32,
-          iconSize: 16,
-          color: palette().mutedForeground,
-          onTap: () => {
-            this.enlargedKey = '';
-          },
-        })
-      }
-      .width('100%')
-      .padding({ left: 16, right: 16, top: 12, bottom: 8 })
-
-      if (this.enlargedItem() !== undefined) {
-        HeatmapTileView({
-          item: this.enlargedItem() as MapRender,
-          asPercentage: this.asPercentage,
-          showControls: false,
-        })
-          .margin(12)
-      } else {
-        Text(t('No image to show.'))
-          .fontSize(TEXT_SM)
-          .fontColor(palette().mutedForeground)
+      Column() {
+        Stack({ alignContent: Alignment.TopEnd }) {
+          Column() {
+            if (this.enlargedItem() !== undefined) {
+              EnlargedHeatmap({
+                item: this.enlargedItem() as MapRender,
+                asPercentage: this.asPercentage,
+              })
+            } else {
+              Text(t('No image to show.'))
+                .fontSize(TEXT_SM)
+                .fontColor(palette().mutedForeground)
+                .width('100%')
+                .textAlign(TextAlign.Center)
+                .padding({ top: 40 })
+            }
+          }
           .width('100%')
-          .textAlign(TextAlign.Center)
-          .padding({ top: 40 })
-      }
-    }
-    .width('92%')
-    .height('88%')
-    .justifyContent(FlexAlign.Start)
-    .backgroundColor(palette().popover)
-    .borderRadius(12)
-    .borderWidth(1)
-    .borderColor(palette().border)
-    .shadow({ radius: 24, color: '#33000000', offsetY: 8 })
-  }
+          .alignItems(HorizontalAlign.Start)
+          // `p-4 sm:p-6`: a narrow window pads 16, anything from 640 on pads 24
+          .padding(this.windowWidth >= 640 ? 24 : 16)
 
-  private enlargedTitle(): string {
-    const item: MapRender | undefined = this.enlargedItem();
-    return item !== undefined ? item.title : '';
+          // DialogContent's own close button: `absolute right-4 top-4`, h-4 w-4,
+          // at 70% opacity until hovered. It sits outside the dialog's padding,
+          // 16 from the edge, which is why it is a sibling of the padded
+          // content rather than a child of it.
+          IconButton({
+            path: X,
+            buttonSize: 24,
+            iconSize: 16,
+            color: palette().foreground,
+            onTap: () => {
+              this.enlargedKey = '';
+            },
+          })
+            .margin({ top: 16, right: 16 })
+            .opacity(0.7)
+        }
+        .width('100%')
+      }
+      // `w-[min(96vw,1400px)]`: the backdrop fills the window, so 96% of it is
+      // 96vw, and the 1400 cap only bites on a very wide screen.
+      .width('96%')
+      .constraintSize({ maxWidth: 1400, maxHeight: '92%' })
+      .alignItems(HorizontalAlign.Start)
+      .backgroundColor(palette().background)
+      .borderRadius(8)
+      .borderWidth(1)
+      .borderColor(palette().border)
+      .shadow({ radius: 24, color: '#33000000', offsetY: 8 })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .backgroundColor(withAlpha(palette().foreground, 0.4))
   }
 
   private enlargedItem(): MapRender | undefined {

@@ -531,6 +531,8 @@ const ZH: Map<string, string> = new Map<string, string>([
   ['Settings copied: {labels} from {name}.', '已复制设置：{labels}，来自 {name}。'],
   ['Change not saved: {error}', '更改未保存：{error}'],
   ['Could not save the image: {error}', '无法保存图片：{error}'],
+  ['the map has not finished rendering', '热力图尚未渲染完成'],
+  ['Download PNG', '下载 PNG'],
   ['There is no survey for "{name}"', '“{name}”没有对应的调查'],
   ['"{name}" already exists. Choose a different file name.', '“{name}”已存在。请换一个文件名。'],
   ['{name} could not be read', '无法读取 {name}'],

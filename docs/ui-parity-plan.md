@@ -1691,3 +1691,69 @@ Round L 只处理了用户点名的两个图标。但"歪歪扭扭"的根因是*
 1. **阈值只是筛子，不是结论。** `PIPETTE` 0.165 在阈值内却是错的画法——阈值能抓大错，抓不到"整体换成旧版"这种系统性偏差。真正的判据是"路径是否逐字来自锁定版本"。
 2. **比对脚本本身也要验。** `book-open` 报 ERR 时第一反应是"图标有问题"，实际是分词器不认连写的弧标志位。工具报错先怀疑工具。
 3. **`.cache/` 里的工具别丢。** 这个脚本是这类"图形是否与上游一致"问题的通用量具，下次不用从零写。
+
+## 27. 热力图放大弹窗按上游重做（Round N）
+
+用户："在热力图中点击户型图右上的放大按钮后，弹窗的样式和尺寸应该参考上游项目"。
+
+旧实现是把 `HeatmapTileView` 塞进一个 `92%×88%` 的卡片里（`showControls: false`、`margin 12`、`borderRadius 12`、`shadow 24`），既没有上游弹窗的头部（标题 + 下载按钮），也没有缩放控件，尺寸也不跟窗口走。上游对应的是 `HeatmapModal.tsx` + `ZoomPanViewport.tsx` + `useZoomPan`。
+
+### 27.1 上游量到的规格
+
+| 项 | 上游 | 来源 |
+|---|---|---|
+| 弹窗尺寸 | `w-[min(96vw,1400px)] max-h-[92vh]` | HeatmapModal:26 |
+| 内边距 | `p-4 sm:p-6`（<640 为 16，否则 24） | 同上 |
+| 头部 | `flex-row items-center justify-between gap-4 pr-8`，标题 `text-base` semibold | 同上 |
+| 下载按钮 | `variant="outline" size="sm"`，Download `h-3.5 w-3.5` + "Download PNG" | 同上 |
+| 关闭按钮 | `absolute right-4 top-4`，X `h-4 w-4`，`opacity-70` | dialog.tsx |
+| 画框 | `rounded-md bg-white`，宽度 = 图片按比例 fit 后的宽度 | ZoomPanViewport:39 |
+| 画框可用高度 | `Math.max(200, h*0.92 - 110)` | useZoomPan |
+| 缩放条 | `absolute right-2 top-2 rounded-md border bg-popover/95 p-0.5 shadow-float` | ZoomPanViewport:71 |
+| 缩放按钮 | `h-7 w-7`（28），图标 `h-4 w-4`（16），无边框，`disabled:opacity-40` | 同上 |
+| 百分比 | `min-w-11`（44）`text-xs tabular-nums muted-foreground` | 同上 |
+| 缩放范围 | MIN 1 / MAX 8，步进 `[1,1.5,2,3,4,6,8]` | lib/zoom-pan.ts |
+| 视图变换 | `scale = fit*zoom`，`offset = frame/2 - c*scale` | 同上 |
+| 下载内容 | `downloadImage(src, ...)`：整图 PNG，不是画框截图 | HeatmapModal:32 |
+
+### 27.2 实现
+
+新增 `@Component struct EnlargedHeatmap`（`HeatmapsTab.ets`），`enlargeBuilder` 改为按上表排版。
+
+`redraw()` 复用同一个渲染器：
+
+```
+scale = (frameW / outW) * zoom
+translate(frameW/2 - cx*scale, frameH/2 - cy*scale)
+drawAll(ctx, doc, item, asPercentage, outW*scale, outH*scale, clear=false)
+```
+
+`HeatmapRender.drawAll` 因此多了第 7 个参数 `clear = true`：放大视图自己负责清屏，不能再让 `drawAll` 在 `outW×outH` 上清一次（那时画布已被平移，清错位置）。原有 6 参调用不受影响。
+
+### 27.3 这一轮踩到的四个坑
+
+1. **画面是白的，只剩图例和读数。** 户型图 + 热力层的栅格是 `<Image>` 节点，不是 canvas 画的（`HeatmapTileView` 一直如此）。放大视图只放了 Canvas，所以图例、读数、标题都在，底图没了。补一个 `Image('file://' + basePath)`，位置和尺寸用同一套 `viewScale()` 推出来。
+2. **缩放时文字不跟着放大。** `ctx.scale()` 不缩放 `ctx.font`。原先用 `ctx.scale(scale, scale)` 做 zoom，图放大了，百分比标签还是 100% 的字号。改成把 zoom 折进 `drawAll` 的 `displayW/displayH`，让 `drawAll` 内部自己 scale —— 它的 `fontPx()` 会把 scale 乘进字号。
+3. **`private scale()` 撞名。** ArkUI 的 `CustomComponent` 已有 `scale` 属性，编译报 10505001 `Property 'scale' in type 'EnlargedHeatmap' is not assignable to the same property in base type`。改名 `viewScale()`。
+4. **弹窗贴在左上角、没有遮罩、宽度跟着父容器。** `bindContentCover` 的背景是透明的，得自己铺 `bg-foreground/40` 并按窗口居中；宽度用 `96%`（此时父容器就是全屏遮罩，等于 `96vw`）。试过用 `Math.min(windowWidth*0.96, 1400)` 显式给宽度，结果弹窗比应用窗口还宽 —— 撤回。
+
+另外 `PinchGesture` 的 `event.scale` 是"相对手势开始"而不是"相对上一帧"，原来的写法会把 zoom 直接赋成手势倍率；改为 `pinchBase * event.scale`。
+
+### 27.4 验收（2in1 模拟器 127.0.0.1:5557）
+
+- 编译 0 ArkTS:ERROR。
+- 点热力图卡片的放大按钮 → 弹窗：标题"信号强度" + 右上 `下载 PNG`（outline + 下载图标）+ 右上角 X；画框居中、`rounded-md` 白底、比例与整图一致；缩放条在画框右上角，`100% / − + ⤢`。
+- 点 `+` 三次 → `300%`，百分比标签同步放大（`73%` 字号明显变大），与图一起缩放，验证第 2 条修复。
+- 300% 下拖动画框 → 画面平移，控件不动。
+- 点 `⤢`（fit）→ 回到 `100%`。
+- 点 `下载 PNG` → 系统保存面板，文件名为 `[^\w]+ → _` 规则（与上游同一条正则）。
+- 点 X → 弹窗关闭，回到热力图页。
+- 切到暗色主题 → 弹窗背景、边框、遮罩跟随主题。
+
+平板模拟器（5555）与实机（`88V0226724001991`）本轮离线，未复验。
+
+### 27.5 教训
+
+1. **"同一张图"不等于"同一段代码"。** 底图是 Image、上层是 Canvas 这个分工藏在 `HeatmapTileView` 里，新写一个视图时最容易被忘掉一半。
+2. **Canvas 的坐标系有三层：** vp、设备 px（`ctx.font` 只认这个）、以及 `ctx.scale` 的变换。任何"文字没跟着放大/变小"的问题，先查这三层哪一层没乘上。
+3. **别用组件已有的属性名做自定义方法名。** `scale`、`opacity`、`position` 这类在 `CustomComponent` 上都有同名成员，编译期才报，且报的是"不可赋值给基类同名属性"，看不出是命名冲突。

@@ -489,7 +489,13 @@ export class HeatmapRender {
     }
   }
 
-  /** Draw the whole image: white base, plan+heat, then the layers above. */
+  /**
+   * Draw the whole image: white base, plan+heat, then the layers above.
+   *
+   * `clear` is false when the caller has already cleared and transformed the
+   * canvas — the enlarged view draws the same image at zoom and pan, so it
+   * clears the whole frame itself and then hands the transform down here.
+   */
   static drawAll(
     ctx: CanvasRenderer,
     doc: SurveyDocument,
@@ -497,12 +503,15 @@ export class HeatmapRender {
     asPercentage: boolean,
     displayW: number,
     displayH: number,
+    clear: boolean = true,
   ): void {
     const geometry: HeatmapGeometry = item.geometry;
     if (displayW <= 0 || displayH <= 0) {
       return;
     }
-    ctx.clearRect(0, 0, displayW, displayH);
+    if (clear) {
+      ctx.clearRect(0, 0, displayW, displayH);
+    }
     const scale: number = displayW / geometry.outW;
     ctx.save();
     if (scale !== 1) {
