@@ -3069,3 +3069,117 @@ item 的 builder，所以只按 BSSID 做 key 的话，勾上了、`apMapping` �
 2. **属性表达式要自己读状态变量。** 「方法内部读了 `@StorageLink`」对 ArkUI 是不可见的，
    必须把 `this.rev` 直接写进那个表达式。
 3. **`ForEach` 的 key 是刷新开关。** 想让 item 重绘，就把让它变的东西塞进 key。
+
+## 44. 被省略号吃掉的「现为 xxx」
+
+用户在详情弹窗里框出了这样一行：
+
+```
+5 GHz · Xiaomi_90FA_5G_Game · 4 个点 · 现...
+```
+
+红框里是「现为 “AX3000(1)”」——`·` 之后那段被 `Ellipsis` 切掉了。讽刺的是，
+这一段恰恰是整行的**唯一目的**：告诉你「这个 BSSID 已经被另一个标记认领了」。
+
+### 44.1 上游是怎么处理的
+
+`reference/upstream/src/components/AccessPointDetails.tsx`：
+
+```tsx
+const details = [band, ssid, pointCount];
+elsewhere && details.push(`now "${m.name}"`);
+// ...
+<span className="truncate" title={details.join(" · ")}>{details.join(" · ")}</span>
+```
+
+三件事值得对齐：
+
+1. `truncate` 就是单行省略号，宽度 320 px，跟我们一模一样。**上游也不换行**。
+2. 完整文本挂在 `title` 上——浏览器原生悬停提示。**上游靠这个补上被切掉的部分**。
+3. 引号是真的引号：`now "AX3000(1)"`，我们之前写成了 `now AX3000(1)`。
+
+再看下面那句提示语：
+
+```tsx
+{linked === 0 && (
+  <p>Tick the ones it broadcasts (often one per band).
+     Their points then show "{apName}" instead of a MAC address.</p>
+)}
+```
+
+4. 只在**一个都没勾**（`linked === 0`）时出现。勾上之后这句话的任务已经完成。
+5. 句子里嵌的是**这个标记自己的名字**，不是「接入点名称」这种泛称。
+
+### 44.2 改法
+
+方案取「保持单行截断 + 悬停看全文」，因为上游就是单行——为了不截断而换行反而是
+偏离上游。
+
+**① 悬停补全文。** 行上的 `Text` 加 `.bindTips(...)`：
+
+```ts
+.bindTips(this.rev >= 0 ? this.measuredHint(m, ap) : '', {
+  appearingTime: 400, disappearingTime: 100,
+  enableArrow: true, showAtAnchor: TipsAnchorType.TARGET,
+})
+```
+
+这里**必须**用 `bindTips` 而不是 `bindPopup`：这个弹窗里同一行还有单选框，popup 会
+吞掉第一次点击（§42 的教训）。
+
+`measuredHint` 直接复用 `measuredDetail` 拼出来的整行，所以提示里永远是完整的
+「band · ssid · N 个点 · 现为 “xxx”」。若这条 BSSID 是**前缀规则**命名的
+（`m.byPrefix`），再追一行说明——对应上游给 `byPrefix` 项加的 `title`：
+
+```ts
+private measuredHint(m: MeasuredBssid, ap: AccessPoint): string {
+  const line: string = this.measuredDetail(m, ap);
+  if (!m.byPrefix) return line;
+  return `${line}\n${fill(t('Named "{name}" by a prefix in Settings'), { 'name': m.name ?? '' })}`;
+}
+```
+
+**② 提示语加条件、嵌名字。** 用 `linkedCount(ap) === 0` 判 `linked === 0`，文案里
+`{name}` 填 `apDisplayName(ap)`：
+
+```ts
+if (this.rev >= 0 && this.linkedCount(ap) === 0) {
+  Text(fill(t('Tick the ones ... show "{name}" instead of a MAC address.'),
+            { 'name': apDisplayName(ap) }))
+}
+```
+
+`this.rev >= 0` 还是那个钩子：勾选框变了要重判这句在不在。
+
+**③ 文案加引号。**
+
+| key | 中文 |
+|---|---|
+| `now "{name}"` | 现为“{name}” |
+| `Named "{name}" by a prefix in Settings` | 由设置中的前缀命名为“{name}” |
+
+中文用全角引号 `“”`，英文用半角 `""`，跟各自上游/系统的习惯一致。
+
+### 44.3 验收（2in1 模拟器 127.0.0.1:12000）
+
+编译 0 ArkTS:ERROR。为了造出「现为」这一行，往 `Demo_flat.png.json` 里注入了一条
+前缀映射 `{"apName":"Access point 9","macAddress":"9e05d696e8*"}`，让
+`Access point 1` 的 5 GHz 记录变成「已被别的标记命名」。
+
+| 场景 | 证据 | 结果 |
+|---|---|---|
+| 浅色 · 行文字 | `.cache/j2.json` | `5 GHz · Mock Network · 130 个点 · 现为“Access point 9”`，引号在 ✓ |
+| 浅色 · 悬停看全文 | `.cache/j3-crop.png` | 气泡显示完整行（含被截断的「现为…」）✓ |
+| 浅色 · 提示语嵌名字 | `.cache/j3-crop.png` | 「…这些点会显示“Access point 1”而不是 MAC 地址。」✓ |
+| 浅色 · 勾选后提示语消失 | `.cache/z6.json`、`.cache/y5.json` | `linked === 0` 不成立，句子不再渲染 ✓ |
+| 深色 · 悬停 | `.cache/dk-hint-crop.png` | 深色下气泡正常、文字完整 ✓ |
+
+### 44.4 教训
+
+1. **先看上游有没有同样的「缺陷」。** 我第一反应是「换成两行就好了」，但上游本来就
+   是单行 `truncate`——它把全文放进了 `title`。1:1 对齐包括对齐它的**补救手段**。
+2. **`title` 在 ArkUI 里的对应物是 `bindTips`。** 不是 `bindPopup`：同一个弹窗里有
+   单选框，popup 会吃掉第一次点击。
+3. **提示语要跟着状态走。** 「勾上就消失」不是省事，是上游的语义：这句话只在你还没
+   做决定时需要。
+4. **文案里的名字要嵌具体值。** 「接入点名称」这种泛称读起来像文档，不像提示。

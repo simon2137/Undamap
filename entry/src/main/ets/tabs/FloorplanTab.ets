@@ -1495,6 +1495,15 @@ export struct FloorplanTab {
                     .width('100%')
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    // Upstream relies on the browser's `title`; the same hint
+                    // carries the part `truncate` cuts off. `bindTips` and not
+                    // a popup: a popup eats the click that ticks the box (§42).
+                    .bindTips(this.rev >= 0 ? this.measuredHint(m, ap) : '', {
+                      appearingTime: 400,
+                      disappearingTime: 100,
+                      enableArrow: true,
+                      showAtAnchor: TipsAnchorType.TARGET,
+                    })
                 }
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1)
@@ -1522,9 +1531,15 @@ export struct FloorplanTab {
         .scrollBar(BarState.Off)
         .width('100%')
 
-        Text(t('Tick the ones it broadcasts (often one per band). Their points then show the marker name instead of a MAC address.'))
-          .fontSize(TEXT_XS)
-          .fontColor(palette().mutedForeground)
+        // Upstream shows this only while nothing is ticked (`linked === 0`):
+        // once a radio is ticked the sentence has done its job.
+        if (this.rev >= 0 && this.linkedCount(ap) === 0) {
+          Text(fill(
+            t('Tick the ones it broadcasts (often one per band). Their points then show "{name}" instead of a MAC address.'),
+            { 'name': apDisplayName(ap) }))
+            .fontSize(TEXT_XS)
+            .fontColor(palette().mutedForeground)
+        }
       }
     }
     .alignItems(HorizontalAlign.Start)
@@ -1552,9 +1567,38 @@ export struct FloorplanTab {
         : fill(t('in range at {n} points'), { 'n': `${m.heard}` }));
     }
     if (m.name !== undefined && m.name !== apDisplayName(ap)) {
-      parts.push(fill(t('now {name}'), { 'name': m.name }));
+      parts.push(fill(t('now "{name}"'), { 'name': m.name }));
     }
     return parts.join(' \u00b7 ');
+  }
+
+  /**
+   * The whole line the row can only show half of.
+   *
+   * Upstream keeps this row on one line with `truncate`, and at 320 px the
+   * trailing `now "..."` is always the part that gets cut, so the one thing
+   * the row exists to say - "this radio is already named after another
+   * marker" - was the one thing you could not read. The layout stays
+   * identical to upstream; the full text is a hover hint instead.
+   */
+  private measuredHint(m: MeasuredBssid, ap: AccessPoint): string {
+    const line: string = this.measuredDetail(m, ap);
+    if (!m.byPrefix) {
+      return line;
+    }
+    const name: string = m.name !== undefined ? m.name : '';
+    return `${line}\n${fill(t('Named "{name}" by a prefix in Settings'), { 'name': name })}`;
+  }
+
+  /** How many of a marker's radios are already ticked, for the hint's condition. */
+  private linkedCount(ap: AccessPoint): number {
+    let count: number = 0;
+    for (const m of this.measuredFor(ap)) {
+      if (this.isLinkedToMarker(ap, m.bssid)) {
+        count++;
+      }
+    }
+    return count;
   }
 
   /** The radios to list for a marker, nearest first. */
