@@ -2880,3 +2880,82 @@ Column() {
    这种容易忘的参数只应该出现一次。
 3. **横向小格子要能复用正方形组件，就得放开高度。** `buttonHeight` 默认 0 保持
    原有行为，是这种「加一个可选尺寸」最省事的写法。
+
+## 42. 悬停说明吃掉了第一次点击
+
+### 42.1 现象
+
+§41 上线后用户报：点接入点图标下面的三个字形，要**点两下**才切过去。
+
+这不是「有时不灵」——是稳定复现：光标在字形上停一会儿（气泡出现），再单击，
+选中框纹丝不动；第二下才动。若光标不停留直接点，第一次就生效。三条 md5 相同的
+截图（`.cache/p2-ico.png` … `.cache/p5-ico.png`）证明了「点了但没反应」，不是
+「点偏了」。
+
+### 42.2 根因：`bindPopup` 自己带着「点一下关掉我」的手势
+
+`bindPopup` 的默认值是 `focusable: true` + `autoCancel: true`。悬停时气泡已经
+弹出，用户的这一次点击先被气泡当作「点外面，关掉自己」消费掉，锚点上的控件收
+不到。这不是子窗口独有的问题，四种组合都试过：
+
+| 组合 | 单击是否切换 |
+|---|---|
+| `bindPopup` + `showInSubWindow: true` | ✗（第一下用来重新激活主窗口） |
+| `bindPopup` + `showInSubWindow: true` + `focusable: false` | ✗ |
+| `bindPopup` + `showInSubWindow: true` + `focusable: false` + `autoCancel: false` | ✗ |
+| `bindPopup`（同窗口） | ✗ |
+| `bindTips` | ✓ |
+
+前四行都是 `bindPopup` 家族：气泡在，点击就一定先归它。最后一行换成了平台自
+己的悬停提示 `bindTips`，它从设计上就不接管指针，点击永远落到锚点上。
+
+### 42.3 最终写法
+
+`IconButton` 改用 `bindTips`，同时删掉本地的 `@State hintShown` 和 `hintPopup()`
+builder（`bindTips` 自己管显隐和样式）：
+
+```ts
+.bindTips(this.hint, {
+  appearingTime: 400,
+  disappearingTime: 100,
+  enableArrow: true,
+  showAtAnchor: TipsAnchorType.TARGET,
+})
+```
+
+- `appearingTime` 默认 1.5 s，鼠标上像坏了；400 ms 约等于浏览器 `title` 的延迟。
+- `TipsOptions` **没有** `placement`（写了会报
+  `'placement' does not exist in type 'TipsOptions'`）；位置由
+  `showAtAnchor: TipsAnchorType.TARGET` 决定，落在锚点上方带箭头。
+- 气泡底色跟系统主题走，深色下自然是深色，不需要 `popupColor` /
+  `backgroundBlurStyle` 这一套手工配色。
+
+`AppButton` 的 hint 仍留在 `bindPopup`：它锚在 `GradientEditor` 里，而对话框内容
+挂在 `ModalFrame` 的 `bindContentCover` 上，普通 `bindTips` 未必画得上去。但给它
+补了 `focusable: false` + `autoCancel: false` 去掉「点一下关掉我」这半边行为，
+实测「添加节点」悬停后单击一次就能加出节点。
+
+### 42.4 验收（2in1 模拟器 127.0.0.1:12000）
+
+编译 0 ArkTS:ERROR。
+
+| 场景 | 证据 | 结果 |
+|---|---|---|
+| 浅色 · 悬停 tower 出气泡 | `.cache/v1t.jpeg` | 「室外接入点」气泡 + 箭头 ✓ |
+| 浅色 · 悬停后单击 wifi | `.cache/crop-v5t.png` | 选中框一次就移到 wifi ✓ |
+| 浅色 · 悬停后单击 tower | `.cache/crop-v6t.png` | 一次切到 tower，AP 标记同步换图 ✓ |
+| 深色 · 悬停 router | `.cache/d4t.jpeg` | 深色气泡「路由器」✓ |
+| 深色 · 悬停后单击 router | `.cache/crop-d5t.png` | 一次切换，选中框 + 标记都变 ✓ |
+| 「添加节点」未被波及 | `.cache/g3t.jpeg` → `.cache/g4t.jpeg` | 悬停出气泡后单击一次即新增节点 ✓ |
+
+### 42.5 教训
+
+1. **悬停提示不能用会抢手势的浮层。** 只要是 `bindPopup`，无论焦点、子窗口、
+   自动取消怎么配，它都先把「这一下点击」拿走。悬停类的提示应当选
+   `bindTips`，它不参与手势竞争。
+2. **「先测出 md5 一致」比反复调参数值钱。** 前四种组合每改一次都像有希望，是
+   截图哈希相同才把问题锁定为「点击被吞」而不是「点击没到」，从而跳出
+   `bindPopup` 的参数空间。
+3. **`uinput -M` 的鼠标点击在这台模拟器上根本送不到应用。** 点普通页签也无反应，
+   而 `uitest uiInput click` 正常。做「单击是否生效」这类 A/B 时，先确认注入
+   通道本身有效，否则会把工具故障误判成应用 bug。
