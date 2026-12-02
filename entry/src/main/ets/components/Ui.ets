@@ -278,6 +278,15 @@ export struct AppButton {
       },
       placement: Placement.Top,
       showInSubWindow: true,
+      // A popup is `focusable: true` and `autoCancel: true` by default, which
+      // together mean it also owns the "tap anywhere dismisses me" gesture -
+      // and that tap is swallowed instead of reaching the control underneath.
+      // On hover that is fatal: the tooltip is already up when the user
+      // clicks, so the first click only closed it and the button needed a
+      // second one. Turning both off lets the click through; the tooltip is
+      // driven by `onHover`, so it still disappears when the pointer leaves.
+      focusable: false,
+      autoCancel: false,
       onStateChange: (e) => {
         if (!e.isVisible) {
           this.hintShown = false;
@@ -347,18 +356,6 @@ export struct IconButton {
   @Prop hint: string = '';
   onTap: () => void = () => {};
 
-  @State private hintShown: boolean = false;
-
-  @Builder
-  hintPopup() {
-    Text(this.hint)
-      .fontSize(TEXT_XS)
-      .lineHeight(16)
-      .fontColor(palette().popoverForeground)
-      .padding(8)
-      .constraintSize({ maxWidth: 288 })
-  }
-
   build() {
     Row() {
       if (this.symbol !== '') {
@@ -381,29 +378,23 @@ export struct IconButton {
     .borderWidth(this.bordered ? 1 : 0)
     .borderColor(palette().border)
     .opacity(this.disabled ? 0.35 : 1)
-    // Same `title`-as-tooltip contract as AppButton (§40): the sentence shows
-    // on hover, in a sub-window popup so a dialog's `bindContentCover` cannot
-    // bury it.
-    .onHover((isHover: boolean) => {
-      if (this.hint === '') {
-        return;
-      }
-      this.hintShown = isHover;
-    })
-    .bindPopup(this.hintShown, {
-      builder: () => {
-        this.hintPopup();
-      },
-      placement: Placement.Top,
-      showInSubWindow: true,
-      onStateChange: (e) => {
-        if (!e.isVisible) {
-          this.hintShown = false;
-        }
-      },
-      popupColor: palette().popover,
-      backgroundBlurStyle: BlurStyle.NONE,
-      radius: RADIUS_SM,
+    // Same `title`-as-tooltip contract as AppButton (§40), but with
+    // `bindTips` rather than a popup.
+    //
+    // A popup costs a click here, twice over: with `showInSubWindow` the first
+    // click after the tooltip appears is spent re-activating the main window
+    // (a sub-window is a separate window), and without it the popup still
+    // owns a "tap dismisses me" gesture. Both were measured on the 2in1
+    // emulator - a single click on a glyph left the selection where it was,
+    // and only the second click moved it. `bindTips` is the platform's own
+    // hover tooltip: it never takes the pointer, so the click always lands.
+    .bindTips(this.hint, {
+      // The default 1.5 s delay feels broken on a mouse; 400 ms is roughly
+      // the browser's `title` delay the web app relies on.
+      appearingTime: 400,
+      disappearingTime: 100,
+      enableArrow: true,
+      showAtAnchor: TipsAnchorType.TARGET,
     })
     .onClick(() => {
       if (!this.disabled) {
