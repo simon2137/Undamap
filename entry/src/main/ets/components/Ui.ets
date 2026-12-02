@@ -208,7 +208,29 @@ export struct AppButton {
   /** the gap between the icon and the label; the web's buttons use `gap-2` (8) */
   @Prop gap: number = 6;
   @Prop disabled: boolean = false;
+  /**
+   * The sentence the web shows in the button's `title`, i.e. its hover tooltip.
+   * Empty means no tooltip, which is the case for most buttons.
+   */
+  @Prop hint: string = '';
   onTap: () => void = () => {};
+
+  @State private hintShown: boolean = false;
+
+  /**
+   * The tooltip body. A `bindPopup` builder must be a @Builder method: the
+   * component chain inside a plain arrow function is not transformed by the
+   * ArkTS compiler (see SwitchRow.helpPopup).
+   */
+  @Builder
+  hintPopup() {
+    Text(this.hint)
+      .fontSize(TEXT_XS)
+      .lineHeight(16)
+      .fontColor(palette().popoverForeground)
+      .padding(8)
+      .constraintSize({ maxWidth: 288 })
+  }
 
   build() {
     Row({ space: this.gap }) {
@@ -236,6 +258,37 @@ export struct AppButton {
     .borderWidth(this.variant === 'outline' ? 1 : 0)
     .borderColor(palette().input)
     .opacity(this.disabled ? 0.5 : 1)
+    // The web puts the sentence in the button's `title`, which the browser
+    // draws as a native tooltip on hover.
+    //
+    // `showInSubWindow` is what makes it usable inside a ModalFrame: that
+    // dialog renders on a window-level `bindContentCover` (§32), and a popup
+    // built in the dialog's own layer is clipped and buried by it - measured
+    // on the 2in1 emulator, the popup existed in the layout dump but never
+    // painted. A sub-window popup gets its own layer above the cover.
+    .onHover((isHover: boolean) => {
+      if (this.hint === '') {
+        return;
+      }
+      this.hintShown = isHover;
+    })
+    .bindPopup(this.hintShown, {
+      builder: () => {
+        this.hintPopup();
+      },
+      placement: Placement.Top,
+      showInSubWindow: true,
+      onStateChange: (e) => {
+        if (!e.isVisible) {
+          this.hintShown = false;
+        }
+      },
+      popupColor: palette().popover,
+      // The default COMPONENT_ULTRA_THICK blur washes the popover colour out
+      // to a light grey, so dark-theme text ended up white on near-white.
+      backgroundBlurStyle: BlurStyle.NONE,
+      radius: RADIUS_SM,
+    })
     .onClick(() => {
       if (!this.disabled) {
         this.onTap();

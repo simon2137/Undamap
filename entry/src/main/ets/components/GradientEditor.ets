@@ -280,6 +280,7 @@ export struct GradientEditor {
           small: true,
           iconPath: PLUS,
           iconSize: 14,
+          hint: t('Insert another colour stop in the middle of the widest gap, then set where it sits and what colour it takes.'),
           onTap: () => {
             this.addStop();
           },

@@ -304,6 +304,7 @@ const ZH: Map<string, string> = new Map<string, string>([
   ['Colour', '颜色'],
   ['Opacity', '不透明度'],
   ['Add stop', '添加节点'],
+  ['Insert another colour stop in the middle of the widest gap, then set where it sits and what colour it takes.', '在最宽的颜色区间中点插入一个颜色节点，再调整它的位置和颜色。'],
   ['Reset to default', '恢复默认'],
   ['0% (-100 dBm)', '0%（-100 dBm）'],
   ['50% (-70 dBm)', '50%（-70 dBm）'],

@@ -2745,3 +2745,77 @@ Column() {
    删掉最后一个区块时必须把它交给新的末区块，否则页面底部会多出一条悬空的线。
 3. **文案键要跟着一起删。** 留着不用的翻译键不会报错，但会让「这条文案在
    哪里用」变成假线索，下一个人搜 `Usage counts` 会搜到一条死记录。
+
+## 40. 按钮悬停说明（「添加节点」）
+
+### 40.1 决定
+
+用户要求：「添加节点光标在图标上时应有说明」。热力图颜色对话框里的
+「+ 添加节点」是个纯文字按钮，点下去会发生什么并不自明，需要在悬停时给一句解释。
+
+上游 `src/components/GradientEditor.tsx` 的这个按钮**没有** `title`，所以这一条
+不是对齐上游，是用户额外要求的增强。文案按上游其它 `title` 的语气写：
+
+> 在最宽的颜色区间中点插入一个颜色节点，再调整它的位置和颜色。
+
+### 40.2 为什么不能直接用 bindPopup（关键坑）
+
+`AppButton` 一开始就用最朴素的 `bindPopup`，结果**弹层在布局里存在但从来没画出来**。
+
+原因在 §32 已经记过：对话框（`ModalFrame`）是挂在窗口级 `bindContentCover` 上的。
+在对话框自己的图层里 `bindPopup`，弹层属于同一个节点树，被上面那层 cover 压住；
+`uitest dumpLayout` 能看到 `[881,1258][1413,1342]` 这个矩形确实生成了，
+但截图上什么都没有。
+
+试过的三条路：
+
+| 方案 | 现象 | 结论 |
+|---|---|---|
+| `bindPopup`（默认） | dumpLayout 有矩形，截图全无 | 被 ModalFrame 的 cover 埋掉，弃用 |
+| `bindTips` | 能画出来，但在独立系统层，位置偏低偏小、压住输入框、无箭头 | 弃用 |
+| `bindPopup` + `showInSubWindow: true` | 按钮正上方、带向下箭头、层级在 cover 之上 | **采用** |
+
+也就是说：**对话框里的锚定提示，必须给弹层自己的子窗口，才能盖过 cover。**
+
+### 40.3 改了什么
+
+| 文件 | 动作 |
+|---|---|
+| `entry/src/main/ets/components/Ui.ets` | `AppButton` 新增 `@Prop hint: string = ''`、`@State hintShown`、`@Builder hintPopup()`；`build()` 里加 `.onHover` 与 `.bindPopup(..., { showInSubWindow: true })` |
+| `entry/src/main/ets/components/GradientEditor.ets` | 「添加节点」按钮传 `hint:` |
+| `entry/src/main/ets/common/I18n.ets` | 补该句的中文译文 |
+
+样式要点：
+
+- `placement: Placement.Top` —— 说明必须在按钮**上方**。放下方会盖住下面的
+  「最强处不透明度 / 最弱处不透明度」两个输入框。
+- `backgroundBlurStyle: BlurStyle.NONE` —— 默认的 `COMPONENT_ULTRA_THICK` 会把
+  `popupColor` 洗成浅灰，深色主题下就变成白字白底。这是本项目所有 `bindPopup` 的通用约束。
+- `radius: RADIUS_SM`、`padding: 8`、`fontSize: TEXT_XS`、`lineHeight: 16`、
+  `constraintSize({ maxWidth: 288 })` —— 与其它弹层保持同一套尺寸语言，
+  宽度上限让它最多折成两行。
+
+`@Builder` 而不是箭头函数里直接写组件链：`bindPopup` 的 builder 必须是
+`@Builder` 方法，普通箭头函数里的组件链不会被 ArkTS 编译器转换（同 `SwitchRow.helpPopup`）。
+
+### 40.4 验收（2in1 模拟器 127.0.0.1:12000）
+
+编译 0 ArkTS:ERROR。
+
+| 场景 | 证据 | 结果 |
+|---|---|---|
+| 浅色主题悬停「添加节点」 | `.cache/u1.jpeg` / `u1c.png` | 按钮正上方白色气泡、向下箭头、中文两行、不遮挡输入框 ✓ |
+| 深色主题悬停「添加节点」 | `.cache/h4.jpeg` / `h4-crop.png` | 深灰气泡 `#1D1F26` + 浅色字，对比度正常，无白底 ✓ |
+| 位置 | 两张截图 | 气泡下沿箭头正对按钮中心，未压住「最强/最弱处不透明度」 ✓ |
+| 无 hint 的按钮 | 全应用 | `hint === ''` 时 `onHover` 直接 return，不弹任何东西 ✓ |
+
+### 40.5 教训
+
+1. **「布局里有、屏幕上没有」先怀疑层级，不要怀疑代码。** dumpLayout 能给出
+   矩形就说明节点树是对的，问题在绘制层被谁盖住。
+2. **`showInSubWindow` 是对话框内浮层的开关。** 只要锚点在 `bindContentCover`
+   之上，普通 `bindPopup` 一律画不出来。
+3. **`bindTips` 看着能用，但位置由系统规则决定。** 它对「贴边的小图标」合适，
+   对「按钮上方一句解释」不合适——那种场景需要自己定 `placement`。
+4. **默认弹层背景模糊会毁掉深色主题。** 每个 `bindPopup` 都要显式写
+   `backgroundBlurStyle: BlurStyle.NONE`，这条在本项目已经重复踩过多次。
