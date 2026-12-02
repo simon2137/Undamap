@@ -2959,3 +2959,113 @@ builder（`bindTips` 自己管显隐和样式）：
 3. **`uinput -M` 的鼠标点击在这台模拟器上根本送不到应用。** 点普通页签也无反应，
    而 `uitest uiInput click` 正常。做「单击是否生效」这类 A/B 时，先确认注入
    通道本身有效，否则会把工具故障误判成应用 bug。
+
+---
+
+## 43. 详情弹窗里的开关与勾选框：改完要立刻看见
+
+### 43.1 现象
+
+在测点详情里点「已用于热力图」的开关，文字**没有**从「已用于热力图」变成「已忽略」；
+在接入点详情里勾「从此接入点测量到」的单选框，勾也**没有**出现。两者的共同点：
+**关掉弹窗再打开，状态就对了**。
+
+数据层是好的。直接读设备上的
+`/data/app/el2/100/base/com.undamap.app/haps/entry/files/surveys/Demo_flat.png.json`，
+`isEnabled` 已经写成新值（23 true / 1 false），`apMapping` 也写进了新条目。
+所以问题不在「写没写」，而在「写完之后界面看没看见」。
+
+### 43.2 根因：`@Builder` 是按值收参数的
+
+两个详情面板都是 `@Builder` 方法：
+
+```ts
+@Builder private pointDetails(point: SurveyPoint) { ... }
+@Builder private apMeasuredList(ap: AccessPoint) { ... }
+```
+
+ArkUI 的 `@Builder` 有两个独立的问题叠在一起：
+
+1. **body 不重跑。** 一个 `@Builder` 只有读到它自己 body 里直接出现的状态变量变化时才会
+   重跑。这两个面板的内容全部来自 `AppStore.doc`——一个**普通 static**，不是
+   `@State`/`@StorageLink`，ArkUI 对它一无所知。于是开关写盘之后，body 压根没再执行过。
+2. **就算重跑了，参数也是旧副本。** `@Builder` 按值收的参数是**快照**。body 重跑时
+   `point` 仍是当初传进来的那个对象引用所代表的旧状态，`point.isEnabled` 不会自己变。
+
+实验把这两点分得很清楚：在 `pointDetails` 里加一行 `Text('rev' + this.rev)`，点一下开关，
+`rev` 从 2 跳到 4——**证明 body 确实重跑了**，但同一时刻 `point.isEnabled` 仍是旧值。
+`SpeedSettings.ets` 里早就有同类注释（`speedMode` 那个 `@State` 副本），这次是同一条规律
+的第二个现场。
+
+### 43.3 修法：让属性表达式自己读状态，并按 id 现查
+
+三步，缺一不可。
+
+**第一步：让 body 重跑。** 在每个 builder body 开头放一个 0×0 的隐藏节点，把 `rev` 写进
+它的 `id`：
+
+```ts
+Text('')
+  .width(0).height(0)
+  .visibility(Visibility.None)
+  .id(`point-rev-${this.rev}`)
+```
+
+**第二步：不要用参数里的值，按 id 现查。** 新增两个只读查询：
+
+```ts
+private isPointEnabled(id: string): boolean   // 遍历 doc.surveyPoints 取 isEnabled
+private isLinkedToMarker(ap, bssid): boolean  // apNameFor(bssid, doc.apMapping) === apDisplayName(ap)
+```
+
+**第三步（关键）：`this.rev` 必须出现在每个属性表达式**里。ArkUI 只重算「表达式自身读到
+了状态变量」的属性；调用一个内部读 `AppStore.doc` 的方法**不算**读过状态：
+
+```ts
+AppSwitch({
+  checked: this.rev >= 0 ? this.isPointEnabled(point.id) : true,
+  ...
+})
+Text(this.rev >= 0 && this.isPointEnabled(point.id) ? t('Used in heat maps') : t('Ignored'))
+```
+
+`this.rev >= 0` 这个恒真条件看着多余，它就是「把这个属性挂到状态变量上」的钩子。
+
+**第四步（ForEach 专用）：key 里带上勾选状态。** `ForEach` 在 key 不变时不会重跑
+item 的 builder，所以只按 BSSID 做 key 的话，勾上了、`apMapping` 也写了，框还是空的：
+
+```ts
+}, (m) => `${m.bssid}:${this.rev >= 0 && this.isLinkedToMarker(ap, m.bssid) ? '1' : '0'}`)
+```
+
+顺带把 `onClick` 里的 `m.name !== apDisplayName(ap)` 也改成
+`!this.isLinkedToMarker(ap, m.bssid)`——`m.name` 来自那个被快照的数组，同样会过期。
+
+### 43.4 走过的两条弯路
+
+- **只在内层 `if` 里读 `rev` 不够。** `if (this.rev >= 0 && this.measuredFor(ap).length === 0)`
+  能让外层分支重判，但分支里面那些按值参数的属性还是旧的。
+- **用 `.id()` 强制重建整个面板不行。** 把 `point-details-${point.id}-${this.rev}` 挂到面板
+  根节点确实能刷新，但每次点击都重建整棵子树，正在编辑的 `TextInput` 会**失焦**，
+  输入被打断。所以隐藏节点只放一个 0×0 的叶子，把「重跑」和「重建」分开。
+
+### 43.5 验收（2in1 模拟器 127.0.0.1:12000，mock 数据 25 点）
+
+编译 0 ArkTS:ERROR。
+
+| 场景 | 证据 | 结果 |
+|---|---|---|
+| 浅色 · 点「已用于热力图」 | `.cache/v3.json` → `.cache/v4.json` | 文字即变「已忽略」，顶栏 24/25 → 23/25 ✓ |
+| 浅色 · 再点回来 | `.cache/v5.json` | 回到「已用于热力图」，23/25 → 24/25 ✓ |
+| 浅色 · 勾「从此接入点测量到」 | `.cache/w1-crop.png` | 方框立刻打勾（无需重开弹窗）✓ |
+| 浅色 · 取消勾选 | `.cache/w2-crop.png` | 勾立刻消失 ✓ |
+| 深色 · 点开关 | `.cache/dk5-crop.png` | 深色下开关拨到关、文字「已忽略」✓ |
+| 深色 · 勾单选框 | `.cache/dk7-crop.png` | 深色下勾正常显示 ✓ |
+
+### 43.6 教训
+
+1. **`@Builder` 按值传参 = 冻结快照。** 只要面板内容是「传进来的对象」，刷新就必须绕开
+   参数本身，改成按 id 从数据源现查。
+2. **属性表达式要自己读状态变量。** 「方法内部读了 `@StorageLink`」对 ArkUI 是不可见的，
+   必须把 `this.rev` 直接写进那个表达式。
+3. **`ForEach` 的 key 是刷新开关。** 想让 item 重绘，就把让它变的东西塞进 key。

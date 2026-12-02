@@ -1050,9 +1050,19 @@ export struct FloorplanTab {
 
   @Builder
   private detailsOverlay() {
-    if (this.selectedPoint() !== null) {
+    // Both panels are built from `AppStore.doc`, a plain static, so a change
+    // to the document is invisible to ArkUI: ticking "Used in heat maps" or
+    // a radio in "Measured from this access point" wrote the file and the
+    // panel went on showing the old text until it was closed and reopened
+    // (which changed `selectedKind`/`selectedId` and forced a rebuild).
+    //
+    // Reading `this.rev` here is not enough on its own: these are @Builder
+    // methods, and a @Builder that takes its data by value does not rebuild
+    // when that value changes. The panels therefore also carry a revision in
+    // their `id` (see the end of each one), which does rebuild the subtree.
+    if (this.rev >= 0 && this.selectedPoint() !== null) {
       this.pointDetails(this.selectedPoint() as SurveyPoint)
-    } else if (this.selectedAp() !== null) {
+    } else if (this.rev >= 0 && this.selectedAp() !== null) {
       this.apDetails(this.selectedAp() as AccessPoint)
     }
   }
@@ -1060,6 +1070,15 @@ export struct FloorplanTab {
   @Builder
   private pointDetails(point: SurveyPoint) {
     Column() {
+      // Read `this.rev` inside the builder body: a @Builder only re-runs when
+      // something it reads changes, and everything else here comes from the
+      // by-value `point` (a frozen copy). Without this the body never re-ran
+      // at all, so the switch below kept the old `isEnabled`.
+      Text('')
+        .width(0)
+        .height(0)
+        .visibility(Visibility.None)
+        .id(`point-rev-${this.rev}`)
       Row({ space: 8 }) {
         Circle()
           .width(12)
@@ -1195,13 +1214,19 @@ export struct FloorplanTab {
 
       Row() {
         Row({ space: 8 }) {
+          // Each of these attributes reads `this.rev` directly. ArkUI only
+          // re-evaluates an attribute whose own expression reads a state
+          // variable: a call to a helper that reads AppStore.doc (a plain
+          // static) is not tracked, so the switch and its label kept the old
+          // value even though the file had been written. Same lesson as
+          // SpeedSettings' `speedMode` copy.
           AppSwitch({
-            checked: point.isEnabled,
+            checked: this.rev >= 0 ? this.isPointEnabled(point.id) : true,
             onToggle: (value: boolean) => {
               AppStore.setPointEnabled(point.id, value);
             },
           })
-          Text(point.isEnabled ? t('Used in heat maps') : t('Ignored'))
+          Text(this.rev >= 0 && this.isPointEnabled(point.id) ? t('Used in heat maps') : t('Ignored'))
             .fontSize(TEXT_XS)
             .fontColor(palette().foreground)
         }
@@ -1428,11 +1453,18 @@ export struct FloorplanTab {
   @Builder
   private apMeasuredList(ap: AccessPoint) {
     Column({ space: 4 }) {
+      // Same reason as pointDetails: read the revision so this body re-runs
+      // after a tick writes apMapping.
+      Text('')
+        .width(0)
+        .height(0)
+        .visibility(Visibility.None)
+        .id(`ap-measured-rev-${this.rev}`)
       Text(t('Measured from this access point'))
         .fontSize(TEXT_XS)
         .fontColor(palette().mutedForeground)
         .margin({ top: 4 })
-      if (this.measuredFor(ap).length === 0) {
+      if (this.rev >= 0 && this.measuredFor(ap).length === 0) {
         Text(t('Measure a few spots first. The access points they connect to are listed here, nearest first.'))
           .fontSize(TEXT_XS)
           .fontColor(palette().mutedForeground)
@@ -1442,7 +1474,10 @@ export struct FloorplanTab {
             ForEach(this.measuredFor(ap), (m: MeasuredBssid) => {
               Row({ space: 8 }) {
                 AppCheckbox({
-                  checked: m.name === apDisplayName(ap),
+                  // `this.rev` must appear in the expression itself, or ArkUI
+                  // never re-evaluates it: `isLinkedToMarker` reads AppStore.doc
+                  // (a plain static), which is not observable.
+                  checked: this.rev >= 0 && this.isLinkedToMarker(ap, m.bssid),
                   disabled: m.byPrefix,
                   onToggle: (value: boolean) => {
                     AppStore.linkBssid(ap.id, m.bssid, value);
@@ -1471,14 +1506,15 @@ export struct FloorplanTab {
               .opacity(m.byPrefix ? 0.7 : 1)
               .onClick(() => {
                 if (!m.byPrefix) {
-                  AppStore.linkBssid(ap.id, m.bssid, m.name !== apDisplayName(ap));
+                  AppStore.linkBssid(ap.id, m.bssid, !this.isLinkedToMarker(ap, m.bssid));
                 }
               })
             // The key carries the tick state: ForEach does not re-run an
             // item's builder while its key is unchanged, so keying on the
             // BSSID alone left the box drawn empty after a tick even though
             // apMapping had been written.
-            }, (m: MeasuredBssid) => `${m.bssid}:${m.name === apDisplayName(ap) ? '1' : '0'}`)
+            }, (m: MeasuredBssid) =>
+              `${m.bssid}:${this.rev >= 0 && this.isLinkedToMarker(ap, m.bssid) ? '1' : '0'}`)
           }
           .width('100%')
         }
@@ -1544,6 +1580,43 @@ export struct FloorplanTab {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
     }
     .width('100%')
+  }
+
+  /**
+   * The live `isEnabled` of a point, read from the store by id.
+   *
+   * The panels are @Builder methods that receive the point by value, and a
+   * by-value @Builder keeps the copy it was handed: after the switch wrote
+   * `isEnabled` the builder did re-run (its `rev` text changed) but
+   * `point.isEnabled` was still the old boolean, so the switch and its label
+   * never moved until the panel was closed and reopened. Reading through the
+   * id at paint time is what makes the new value visible.
+   */
+  private isPointEnabled(id: string): boolean {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return true;
+    }
+    for (const p of doc.surveyPoints) {
+      if (p.id === id) {
+        return p.isEnabled;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Whether this radio is already named after the marker, read live from
+   * apMapping. Same by-value problem as `isPointEnabled`: `m.name` came from
+   * the array the builder was handed, so a tick left the box drawn empty
+   * until the panel was reopened.
+   */
+  private isLinkedToMarker(ap: AccessPoint, bssid: string): boolean {
+    const doc: SurveyDocument | null = this.doc();
+    if (doc === null) {
+      return false;
+    }
+    return apNameFor(bssid, doc.apMapping) === apDisplayName(ap);
   }
 
   private pointColour(point: SurveyPoint): string {
