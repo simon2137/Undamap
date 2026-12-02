@@ -38,8 +38,8 @@ import { fill, t } from '../common/I18n';
 
 const logger = getLogger('survey-store');
 
-/** The version recorded in every file's meta (the ported web release). */
-export const APP_VERSION: string = '1.0.0';
+/** The version recorded in every file's meta, and shown in About. */
+export const APP_VERSION: string = '1.0.1';
 export const SURVEY_SCHEMA_VERSION: number = 2;
 
 export interface ReadResult {
