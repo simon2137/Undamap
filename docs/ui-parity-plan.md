@@ -2819,3 +2819,64 @@ Column() {
    对「按钮上方一句解释」不合适——那种场景需要自己定 `placement`。
 4. **默认弹层背景模糊会毁掉深色主题。** 每个 `bindPopup` 都要显式写
    `backgroundBlurStyle: BlurStyle.NONE`，这条在本项目已经重复踩过多次。
+
+## 41. 接入点图标按钮的悬停说明
+
+### 41.1 决定
+
+用户指出的位置是「接入点详情」里的图标三选一（`图标  [router] [wifi] [tower]`）：
+光标停在某个字形上时，应当告诉用户这个图标叫什么。上游
+`src/components/AccessPointDetails.tsx:139-140` 就是每个 radio 同时带
+`aria-label` 和 `title={ACCESS_POINT_ICONS[key].label}`，浏览器把 `title`
+画成原生提示，所以上游本来就有这个行为。
+
+三句话来自 `src/lib/access-points.ts` 的 `label`：
+
+| 图标 | 文案（英文键） | 中文 |
+|---|---|---|
+| router | Router | 路由器 |
+| wifi | Mesh node or extender | Mesh 节点或扩展器 |
+| tower | Outdoor access point | 室外接入点 |
+
+三条中文译文在 §40 之前就已经在 `I18n.ets` 里了（原本给别处用），这次直接复用，
+没有新增翻译键。
+
+### 41.2 为什么不是只给这一个对话框写一遍
+
+`AppButton` 在 §40 已经拿到了 `hint`，但这里是三个 28×24 的字形小按钮，不是
+`AppButton`（它有 label、有 32/36 的高度、有左右 padding）。为了不再复制一遍
+`onHover` + `bindPopup` + `showInSubWindow` + `backgroundBlurStyle: NONE`
+这一套，把同样的 `hint` 契约搬到了 `IconButton`：
+
+- 新增 `@Prop hint: string = ''`、`@Prop buttonHeight: number = 0`（0 = 正方形，
+  高度跟随 `buttonSize`，这样 28×24 的横向小格可以复用同一个组件）；
+- `hintPopup()` 与 `AppButton` 的同名 builder 一致（`TEXT_XS` / 行高 16 /
+  `maxWidth` 288 / padding 8）；
+- `onHover` 里 `hint === ''` 直接 return，没写 hint 的图标按钮行为完全不变。
+
+对话框里锚定的浮层必须是子窗口，理由见 §40.2：`ModalFrame` 的
+`bindContentCover` 会把同层的 popup 埋掉。
+
+### 41.3 验收（2in1 模拟器 127.0.0.1:12000）
+
+编译 0 ArkTS:ERROR。
+
+| 场景 | 证据 | 结果 |
+|---|---|---|
+| 浅色主题 · 悬停 tower | `.cache/v6-crop.png` | 「室外接入点」气泡在字形上方，带箭头 ✓ |
+| 浅色主题 · 悬停 wifi | `.cache/v8.jpeg` | 「Mesh 节点或扩展器」✓ |
+| 深色主题 · 悬停 wifi | `.cache/vf-crop.png` | 深灰气泡 `#1D1F26` + 浅字，无白底 ✓ |
+| 深色主题 · 悬停 router | `.cache/w1-crop.png` | 「路由器」✓ |
+| 布局未变 | `.cache/v9.jpeg` | 三个字形仍是 28×24、2px 间隔、选中态 28×24 圆角高亮 ✓ |
+| 点击仍生效 | — | 点 wifi 后选中框移到 wifi，标记图标随之改变 ✓ |
+
+### 41.4 教训
+
+1. **「没有 title」不等于「上游没有这个提示」。** 上一轮给「添加节点」加 hint 时
+   记的是「上游 Add stop 上没有 `title`，是用户额外要的」；这一处正好相反，
+   `title` 就在 JSX 里，只是之前移植时漏了。逐处对照 `title=` 比凭印象补要可靠。
+2. **`IconButton` 缺 `hint` 会逼出重复实现。** 一旦有两个地方需要同一种悬停提示，
+   就该把它下沉到共用组件，而不是在调用点各写一份 `bindPopup`——`showInSubWindow`
+   这种容易忘的参数只应该出现一次。
+3. **横向小格子要能复用正方形组件，就得放开高度。** `buttonHeight` 默认 0 保持
+   原有行为，是这种「加一个可选尺寸」最省事的写法。

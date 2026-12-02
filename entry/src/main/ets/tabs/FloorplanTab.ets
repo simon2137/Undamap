@@ -1243,6 +1243,21 @@ export struct FloorplanTab {
   }
 
   /**
+   * The icon's name, from the web's ACCESS_POINT_ICONS `label`. Shown as the
+   * glyph's hover tooltip, which is where upstream puts it (`title`).
+   */
+  private apIconLabel(icon: AccessPointIcon): string {
+    switch (icon) {
+      case 'wifi':
+        return 'Mesh node or extender';
+      case 'tower':
+        return 'Outdoor access point';
+      default:
+        return 'Router';
+    }
+  }
+
+  /**
    * The marker's panel, laid out as the web app's AccessPointDetails is
    * (w-80, rounded-lg, overflow-hidden, bg-popover, shadow-float):
    *
@@ -1340,21 +1355,22 @@ export struct FloorplanTab {
           Blank()
           Row({ space: 2 }) {
             ForEach(ACCESS_POINT_ICON_NAMES, (name: string) => {
-              Row() {
-                AppIcon({
-                  path: this.apIconPath(name as AccessPointIcon),
-                  iconSize: 14,
-                  color: this.apIconDraft === name ? palette().brand : palette().mutedForeground,
-                })
-              }
-              .width(28)
-              .height(24)
-              .justifyContent(FlexAlign.Center)
-              .borderRadius(RADIUS_SM)
-              .backgroundColor(this.apIconDraft === name ? palette().accent : '#00000000')
-              .onClick(() => {
-                this.apIconDraft = name;
-                this.saveAp(ap);
+              // Upstream draws each glyph as a radio button with
+              // `aria-label` / `title` = the icon's own label ("Router",
+              // "Mesh node or extender", "Outdoor access point"), so hovering
+              // a glyph tells you which one it is. Same sentence here.
+              IconButton({
+                path: this.apIconPath(name as AccessPointIcon),
+                buttonSize: 28,
+                buttonHeight: 24,
+                iconSize: 14,
+                color: this.apIconDraft === name ? palette().brand : palette().mutedForeground,
+                bg: this.apIconDraft === name ? palette().accent : '#00000000',
+                hint: t(this.apIconLabel(name as AccessPointIcon)),
+                onTap: () => {
+                  this.apIconDraft = name;
+                  this.saveAp(ap);
+                },
               })
             }, (name: string) => name)
           }

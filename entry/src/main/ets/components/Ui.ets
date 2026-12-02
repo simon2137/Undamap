@@ -333,12 +333,31 @@ export struct IconButton {
   @Prop symbol: string = '';
   @Prop path: string = '';
   @Prop buttonSize: number = 36;
+  /** 0 means "square": the height follows `buttonSize`. */
+  @Prop buttonHeight: number = 0;
   @Prop iconSize: number = 18;
   @Prop color: string = '';
   @Prop bg: string = '#00000000';
   @Prop bordered: boolean = false;
   @Prop disabled: boolean = false;
+  /**
+   * The sentence the web shows in the button's `title`, i.e. its hover
+   * tooltip. Empty means no tooltip.
+   */
+  @Prop hint: string = '';
   onTap: () => void = () => {};
+
+  @State private hintShown: boolean = false;
+
+  @Builder
+  hintPopup() {
+    Text(this.hint)
+      .fontSize(TEXT_XS)
+      .lineHeight(16)
+      .fontColor(palette().popoverForeground)
+      .padding(8)
+      .constraintSize({ maxWidth: 288 })
+  }
 
   build() {
     Row() {
@@ -355,13 +374,37 @@ export struct IconButton {
       }
     }
     .width(this.buttonSize)
-    .height(this.buttonSize)
+    .height(this.buttonHeight > 0 ? this.buttonHeight : this.buttonSize)
     .justifyContent(FlexAlign.Center)
     .backgroundColor(this.bg)
     .borderRadius(RADIUS_MD)
     .borderWidth(this.bordered ? 1 : 0)
     .borderColor(palette().border)
     .opacity(this.disabled ? 0.35 : 1)
+    // Same `title`-as-tooltip contract as AppButton (§40): the sentence shows
+    // on hover, in a sub-window popup so a dialog's `bindContentCover` cannot
+    // bury it.
+    .onHover((isHover: boolean) => {
+      if (this.hint === '') {
+        return;
+      }
+      this.hintShown = isHover;
+    })
+    .bindPopup(this.hintShown, {
+      builder: () => {
+        this.hintPopup();
+      },
+      placement: Placement.Top,
+      showInSubWindow: true,
+      onStateChange: (e) => {
+        if (!e.isVisible) {
+          this.hintShown = false;
+        }
+      },
+      popupColor: palette().popover,
+      backgroundBlurStyle: BlurStyle.NONE,
+      radius: RADIUS_SM,
+    })
     .onClick(() => {
       if (!this.disabled) {
         this.onTap();
