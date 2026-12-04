@@ -1,6 +1,6 @@
 {
   "name": "entry",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Wi-Fi Heatmapper for HarmonyOS tablets and 2in1 devices.",
   "main": "",
   "author": "Port of wifi-heatmapper by Daniel Alder (MIT)",
