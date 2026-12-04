@@ -3266,3 +3266,75 @@ HTML 上它们本来就是 `title` 挂在那个 `span`/`button` 上的，位置�
    前台。
 4. **注入指针要「走进去」，别「跳过去」。** 大跨度直接落点偶尔不触发 hover-enter；
    先落到邻近点再进入就稳定了。
+
+## 46. 设置里的「扫描所有接入点」打不开
+
+### 46.1 现象
+
+用户报：设置 →「扫描所有接入点」的开关点不动，右边一直写「不扫描」。
+
+### 46.2 先把「点没点上」和「画没画上」分开
+
+点一次，然后直接读设备上的调查文件（不等界面）：
+
+```
+/data/app/el2/100/base/com.undamap.app/haps/entry/files/surveys/Demo_flat.png.json
+→ "scanNearby": true
+```
+
+**数据已经写进去了。** 杀掉进程重开，设置页立刻显示「每个测点都扫描」——所以不是
+开关没响应，是**这一页没重绘**。
+
+### 46.3 根因：属性表达式里没有可观察状态
+
+```ts
+AppSwitch({ checked: this.scanNearby(), ... })
+Text(this.scanNearby() ? t('Scanned at each spot') : t('Not scanned'))
+```
+
+`scanNearby()` 读的是 `AppStore.doc`（普通静态字段），**表达式里没有任何 `@State` /
+`@StorageLink`**。ArkUI 是按属性登记依赖的：这一次求值没有登记到任何状态，`rev` 变了
+也不会把这两个属性标脏，于是它们永远停在旧值上。
+
+`onStoreChanged`（`@Watch('rev')`）确实跑了，但它只同步了 `speedMode`——`speedMode`
+一变才会重绘，而这一次 `measureSpeed` 没变，于是什么都没发生。
+
+同一个文件里的「抖动与丢包」（`checked: this.udpTests()`）是**一模一样**的写法，同样
+打不开；只是它要先把测量内容切到「信号与速率」才会出现，所以没人先撞上。
+
+### 46.4 改法：给开关一份能观察的副本
+
+照 `speedMode` 的既有做法：
+
+```ts
+@State private scanOn: boolean = false;
+@State private udpOn: boolean = false;
+
+aboutToAppear(): void { …; this.scanOn = this.scanNearby(); this.udpOn = this.udpTests(); }
+onStoreChanged(): void { …; this.scanOn = this.scanNearby(); this.udpOn = this.udpTests(); }
+
+private setScanNearby(on: boolean): void {
+  this.scanOn = on;                       // 点击立刻跟手
+  AppStore.patchSettings({ scanNearby: on });  // 再落盘（防抖 400 ms）
+}
+```
+
+`build` 里只读 `this.scanOn` / `this.udpOn`，包括右侧那行文字和「点文字也能切」的
+`onClick`。
+
+### 46.5 验收（2in1 模拟器 127.0.0.1:5555）
+
+| 场景 | 证据 | 结果 |
+|---|---|---|
+| 重开应用（文件里 true） | `.cache/tips/scan-on.png` | 开关在开位、写「每个测点都扫描」✓ |
+| 点一下 → 关 | `.cache/tips/scan-off-after-click.png` | 滑块左移、写「不扫描」，文件 `false` ✓ |
+| 再点一下 → 开 | `.cache/tips/scan-on-after-click.png` | 滑块右移、写「每个测点都扫描」，文件 `true` ✓ |
+| 抖动与丢包 → 关 | `.cache/tips/udp-after.png` | 写「未测量」，文件 `udpTests: false` ✓ |
+
+### 46.6 教训
+
+1. **属性的依赖必须写在表达式里。** 和 §43.2 同一条：`this.rev >= 0 && …` 或者
+   `@State` 副本，二者选一个；把读取藏进方法里，ArkUI 就看不见。
+2. **「先读落盘结果」能一步切开两类问题。** 文件已经是 `true`，就说明点上了、只是
+   没画出来；否则才去查命中区、禁用态。
+3. **同一段复制粘贴的开关要一起查。** 「抖动与丢包」是同一个写法，改一处就得看另一处。

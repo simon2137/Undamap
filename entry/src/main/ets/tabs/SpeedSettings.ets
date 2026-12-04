@@ -139,6 +139,17 @@ export struct SpeedSettings {
    * kept its highlight after the setting changed.
    */
   @State private speedMode: boolean = false;
+  /**
+   * The two switches, as state ArkUI can watch.
+   *
+   * A bare `checked: this.scanNearby()` reads `AppStore.doc`, which is a plain
+   * static: no state variable appears in the expression, so ArkUI never
+   * re-evaluates the attribute. The switch then stayed in the "off" position
+   * after a click - the survey file already said `scanNearby: true`, the panel
+   * simply never repainted (§46). Same shape as `speedMode` above.
+   */
+  @State private scanOn: boolean = false;
+  @State private udpOn: boolean = false;
   @State private advancedOpen: boolean = false;
   @State private serverDraft: string = '';
   private serverSeeded: string = '';
@@ -193,11 +204,15 @@ export struct SpeedSettings {
   aboutToAppear(): void {
     this.seedServerDraft();
     this.speedMode = this.measureSpeed();
+    this.scanOn = this.scanNearby();
+    this.udpOn = this.udpTests();
   }
 
   onStoreChanged(): void {
     this.seedServerDraft();
     this.speedMode = this.measureSpeed();
+    this.scanOn = this.scanNearby();
+    this.udpOn = this.udpTests();
   }
 
   @Builder
@@ -449,6 +464,9 @@ export struct SpeedSettings {
   }
 
   private setScanNearby(on: boolean): void {
+    // Follow the click at once; `onStoreChanged` re-reads the saved value on
+    // the write that follows.
+    this.scanOn = on;
     const patch: SettingsPatch = { scanNearby: on };
     AppStore.patchSettings(patch);
   }
@@ -470,14 +488,14 @@ export struct SpeedSettings {
   @Builder
   scanField() {
     Row({ space: 10 }) {
-      AppSwitch({ checked: this.scanNearby(), onToggle: (on: boolean) => {
+      AppSwitch({ checked: this.scanOn, onToggle: (on: boolean) => {
         this.setScanNearby(on);
       } })
-      Text(this.scanNearby() ? t('Scanned at each spot') : t('Not scanned'))
+      Text(this.scanOn ? t('Scanned at each spot') : t('Not scanned'))
         .fontSize(TEXT_SM)
         .fontColor(palette().foreground)
         .onClick(() => {
-          this.setScanNearby(!this.scanNearby());
+          this.setScanNearby(!this.scanOn);
         })
     }
   }
@@ -533,14 +551,14 @@ export struct SpeedSettings {
   @Builder
   udpField() {
     Row({ space: 10 }) {
-      AppSwitch({ checked: this.udpTests(), onToggle: (on: boolean) => {
+      AppSwitch({ checked: this.udpOn, onToggle: (on: boolean) => {
         this.setUdpTests(on);
       } })
-      Text(this.udpTests() ? t('Measured (UDP tests on)') : t('Not measured'))
+      Text(this.udpOn ? t('Measured (UDP tests on)') : t('Not measured'))
         .fontSize(TEXT_SM)
         .fontColor(palette().foreground)
         .onClick(() => {
-          this.setUdpTests(!this.udpTests());
+          this.setUdpTests(!this.udpOn);
         })
     }
   }
@@ -760,6 +778,7 @@ export struct SpeedSettings {
   }
 
   private setUdpTests(on: boolean): void {
+    this.udpOn = on;
     const patch: SettingsPatch = { udpTests: on };
     AppStore.patchSettings(patch);
   }
