@@ -3183,3 +3183,86 @@ if (this.rev >= 0 && this.linkedCount(ap) === 0) {
 3. **提示语要跟着状态走。** 「勾上就消失」不是省事，是上游的语义：这句话只在你还没
    做决定时需要。
 4. **文案里的名字要嵌具体值。** 「接入点名称」这种泛称读起来像文档，不像提示。
+
+## 45. 上游的悬停说明（`title`）逐处补齐
+
+用户截了桌面版的一张图：鼠标停在月亮图标上，浏览器弹出原生气泡「Dark theme」。要求
+是——上游**所有**有悬停说明的地方，鸿蒙版都要有同样的效果。
+
+### 45.1 先把「`title=`」分类
+
+`reference/upstream/src` 里一共 31 处 `title=`。直接照着做会做错一半：
+
+| 类别 | 例子 | 是不是悬停气泡 |
+|---|---|---|
+| 组件自己的标题属性 | `FormSection title="Measurement"`、`ModeOption title="Signal only"`、`ChecklistItem title="iperf3 installed…"`、`EmptyTile`、`SkeletonTile`、`AlertDialogModal`、`HeatmapScaleControl` | ✗ 它们在页面上就是可见文字 |
+| 真正挂在 DOM 元素上 | `<button title="…">`、`<a title="GitHub">`、`<span title={…}>` | ✓ 浏览器原生气泡 |
+
+**真正是气泡的只有 12 处元素，共 15 个控件**：
+
+| 上游 | 端口位置 |
+|---|---|
+| `ThemeToggle.tsx:54` | 头部主题按钮（“Dark theme”/“Light theme”，**按你要去的主题命名**） |
+| `layout/AboutDialog.tsx:66` | 头部信息按钮（“About”） |
+| `layout/AppShell.tsx:123` | 头部 GitHub 链接（“GitHub”） |
+| `layout/AppShell.tsx:108` | 模拟数据徽标（“WIFI_HEATMAPPER_MOCK is set: measurements are synthetic”） |
+| `help/HelpMenu.tsx:31` | 右下角 “?” 按钮（“Help”） |
+| `MediaDropdown.tsx:189` | 「上传你的平面图」（接受 PNG/JPEG/WebP） |
+| `Floorplan.tsx:661` | 「添加示例测点」（仅模拟模式） |
+| `Floorplan.tsx:677` | 「添加接入点」 |
+| `ZoomPanViewport.tsx:84/103/114` | 平面图缩放 ×3、放大视图缩放 ×3（带快捷键写法 “(-)”、“(+)”、“(0)”） |
+| `HeatmapImage.tsx:27/36` | 瓦片右上角的放大、下载 PNG |
+| `PointLabel.tsx:43` | 测点表里的名字（“Rename this point”） |
+| `AccessPointDetails.tsx:140` | 接入点图标按钮（§41 已做） |
+| `AccessPointDetails.tsx:225` | 前缀命名的行（§44 已做） |
+
+### 45.2 一个常量，所有气泡共用
+
+`Ui.ets` 里提出 `HOVER_TIPS`，`IconButton`、各处的 `bindTips` 都用它：
+
+```ts
+export const HOVER_TIPS: TipsOptions = {
+  appearingTime: 400,          // 浏览器 `title` 的延迟；平台默认 1.5 s 像坏了
+  disappearingTime: 100,
+  enableArrow: true,
+  showAtAnchor: TipsAnchorType.TARGET,
+};
+```
+
+两个现成的载体直接传 `hint`：`IconButton`（`bindTips`）与 `AppButton`（sub-window
+popup，见 §42）。四类「不是按钮」的元素给自身加 `.bindTips(…, HOVER_TIPS)`：
+HTML 上它们本来就是 `title` 挂在那个 `span`/`button` 上的，位置必须与上游一致（例如
+重命名气泡挂在**整行名字**上，不是只挂在铅笔上）。
+
+### 45.3 验收（2in1 模拟器 127.0.0.1:5555）
+
+`uinput -M -m x y` 移动指针（§42 记过它送不到*点击*，但悬停够用），1.2 s 后
+`snapshot_display` 取图，按坐标裁切。
+
+| 场景 | 证据 | 结果 |
+|---|---|---|
+| 头部 · 主题 | `.cache/tips/darktheme.png` | 「深色主题」✓ |
+| 头部 · 信息 | `.cache/tips/about.png` | 「关于」✓ |
+| 头部 · GitHub | `.cache/tips/github.png` | 「GitHub」✓ |
+| 头部 · 模拟数据徽标 | `.cache/tips/mockbadge4.png` | 「已设置 WIFI_HEATMAPPER_MOCK：测量读数为模拟数据」✓ |
+| 右下角 · ? | `.cache/tips/help3.png` | 「帮助」（窗口贴底，气泡自动翻到下方）✓ |
+| 工具条 · 上传平面图 | `.cache/tips/upload3.png` | 「上传平面图的 PNG、JPEG 或 WebP 图片。手绘草图的照片也可以。」✓ |
+| 平面图 · 添加示例测点 | `.cache/tips/samplepts2.png` | 「仅模拟模式：用合成测点填满平面图」✓ |
+| 平面图 · 添加接入点 | `.cache/tips/addap.png` | 「标记路由器或接入点所在的位置。不会改变热力图。」✓ |
+| 平面图 · 缩放 | `.cache/tips/zoomin2.png`、`.cache/tips/zoomfit.png` | 「放大（+）」「适应窗口（0）」✓ |
+| 热力图瓦片 · 放大/下载 | `.cache/tips/enlarge.png`、`.cache/tips/tilepng.png` | 「放大查看」「下载 PNG」✓ |
+| 放大视图（内容层弹窗）· 缩放 | `.cache/tips/dlgzoomin.png`、`.cache/tips/dlgzoomfit.png` | 「放大（+）」「适应窗口（0）」✓ |
+| 测点表 · 名字 | `.cache/tips/rename.png` | 「重命名该测点」，同时铅笔与行底色进入 hover 态 ✓ |
+
+### 45.4 教训
+
+1. **`title=` 先分类再动手。** 31 处里 19 处是组件标题属性（面板标题、弹窗标题），
+   照着全做成气泡会把静态标题变成悬停提示。
+2. **`bindTips` 在 `bindContentCover` 的弹窗里画得出来。** §42 当时只能确定
+   `AppButton` 的 popup 可行，这次放大视图的三个缩放按钮直接用 `bindTips`，实测正常
+   ——「内容层里的 tips 未必画得上去」这个顾虑可以放下。
+3. **系统弹窗盖着时，应用收不到 hover。** 模拟数据徽标的气泡一开始怎么都不出现，
+   根因是位置权限框还开着；点掉它立刻正常。判定「提示没接上」之前先确认窗口是不是
+   前台。
+4. **注入指针要「走进去」，别「跳过去」。** 大跨度直接落点偶尔不触发 hover-enter；
+   先落到邻近点再进入就稳定了。

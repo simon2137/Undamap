@@ -25,6 +25,7 @@ import {
   AppSwitch,
   AppIcon,
   HelpDot,
+  HOVER_TIPS,
   IconButton,
   ModalFrame,
   TEXT_LG,
@@ -729,6 +730,9 @@ export struct FloorplanTab {
                 small: true,
                 iconPath: FLASK_CONICAL,
                 disabled: !this.imageReady || Measurement.running,
+                // Floorplan.tsx:661 - the button only exists in mock mode, and
+                // the `title` is what says so.
+                hint: t('Mock mode only: fills the plan with synthetic points'),
                 onTap: () => {
                   this.addSamplePoints();
                 },
@@ -740,6 +744,8 @@ export struct FloorplanTab {
               small: true,
               iconPath: ROUTER,
               disabled: !this.imageReady,
+              // Floorplan.tsx:677.
+              hint: t('Mark where a router or access point is. It does not change the heat maps.'),
               onTap: () => {
                 this.closeSelection();
                 this.placing = !this.placing;
@@ -889,6 +895,8 @@ export struct FloorplanTab {
                   iconSize: 16,
                   bg: '#00000000',
                   disabled: this.zoom <= MIN_ZOOM,
+                  // ZoomPanViewport.tsx:84 - the shortcuts in the `title`.
+                  hint: t('Zoom out (-)'),
                   onTap: () => {
                     this.stepZoom(-1);
                   },
@@ -904,6 +912,7 @@ export struct FloorplanTab {
                   iconSize: 16,
                   bg: '#00000000',
                   disabled: this.zoom >= MAX_ZOOM,
+                  hint: t('Zoom in (+)'),
                   onTap: () => {
                     this.stepZoom(1);
                   },
@@ -914,6 +923,7 @@ export struct FloorplanTab {
                   iconSize: 16,
                   bg: '#00000000',
                   disabled: this.zoom <= MIN_ZOOM,
+                  hint: t('Fit to view (0)'),
                   onTap: () => {
                     this.resetView();
                   },
@@ -1498,12 +1508,7 @@ export struct FloorplanTab {
                     // Upstream relies on the browser's `title`; the same hint
                     // carries the part `truncate` cuts off. `bindTips` and not
                     // a popup: a popup eats the click that ticks the box (§42).
-                    .bindTips(this.rev >= 0 ? this.measuredHint(m, ap) : '', {
-                      appearingTime: 400,
-                      disappearingTime: 100,
-                      enableArrow: true,
-                      showAtAnchor: TipsAnchorType.TARGET,
-                    })
+                    .bindTips(this.rev >= 0 ? this.measuredHint(m, ap) : '', HOVER_TIPS)
                 }
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1)

@@ -568,4 +568,21 @@ const ZH: Map<string, string> = new Map<string, string>([
   ['TCP or UDP, by test', 'TCP 或 UDP，按测试决定'],
   ['server mode', '服务器模式'],
   ['This {problem}.', '这组参数{problem}。'],
+
+  // ---------- hover tooltips (the web app's `title` sentences) ----------
+  ['Light theme', '浅色主题'],
+  ['Dark theme', '深色主题'],
+  ['About', '关于'],
+  ['Help', '帮助'],
+  ['WIFI_HEATMAPPER_MOCK is set: measurements are synthetic',
+    '已设置 WIFI_HEATMAPPER_MOCK：测量读数为模拟数据'],
+  ['Upload a PNG, JPEG or WebP image of your floor plan. A photo of a sketch works fine.',
+    '上传平面图的 PNG、JPEG 或 WebP 图片。手绘草图的照片也可以。'],
+  ['Mock mode only: fills the plan with synthetic points', '仅模拟模式：用合成测点填满平面图'],
+  ['Mark where a router or access point is. It does not change the heat maps.',
+    '标记路由器或接入点所在的位置。不会改变热力图。'],
+  ['Enlarge', '放大查看'],
+  ['Zoom out (-)', '缩小（-）'],
+  ['Zoom in (+)', '放大（+）'],
+  ['Fit to view (0)', '适应窗口（0）'],
 ]);

@@ -337,6 +337,22 @@ export struct AppButton {
   }
 }
 
+/**
+ * The options every hover tooltip uses (§42).
+ *
+ * The web app puts these sentences in the element's `title`, which the browser
+ * shows after roughly 400 ms. `bindTips`' own default is 1.5 s, which feels
+ * broken with a mouse, so the delay is cut to the browser's. The arrow and the
+ * anchor-above-control placement are what `title` looks like on a desktop
+ * browser outside macOS.
+ */
+export const HOVER_TIPS: TipsOptions = {
+  appearingTime: 400,
+  disappearingTime: 100,
+  enableArrow: true,
+  showAtAnchor: TipsAnchorType.TARGET,
+};
+
 @Component
 export struct IconButton {
   @Prop symbol: string = '';
@@ -388,14 +404,7 @@ export struct IconButton {
     // emulator - a single click on a glyph left the selection where it was,
     // and only the second click moved it. `bindTips` is the platform's own
     // hover tooltip: it never takes the pointer, so the click always lands.
-    .bindTips(this.hint, {
-      // The default 1.5 s delay feels broken on a mouse; 400 ms is roughly
-      // the browser's `title` delay the web app relies on.
-      appearingTime: 400,
-      disappearingTime: 100,
-      enableArrow: true,
-      showAtAnchor: TipsAnchorType.TARGET,
-    })
+    .bindTips(this.hint, HOVER_TIPS)
     .onClick(() => {
       if (!this.disabled) {
         this.onTap();

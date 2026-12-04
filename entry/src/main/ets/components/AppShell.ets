@@ -13,6 +13,7 @@ import {
   AppIcon,
   BrandMark,
   GithubIcon,
+  HOVER_TIPS,
   IconButton,
   TEXT_SM,
   TEXT_XS,
@@ -316,6 +317,9 @@ export struct AppShell {
               .borderColor(withAlpha(palette().warning, 0.4))
               .backgroundColor(withAlpha(palette().warning, 0.1))
               .margin({ right: 8 })
+              // AppShell.tsx:108 - the badge carries a `title` explaining where
+              // the synthetic numbers come from.
+              .bindTips(t('WIFI_HEATMAPPER_MOCK is set: measurements are synthetic'), HOVER_TIPS)
             }
             // The web header's three icon controls are not one size: the
             // theme toggle and the About trigger are Button size="icon"
@@ -326,6 +330,9 @@ export struct AppShell {
               buttonSize: 36,
               iconSize: 16,
               color: palette().mutedForeground,
+              // ThemeToggle.tsx:54 - the `title` names the theme the click
+              // leads to, not the one that is showing.
+              hint: t(this.dark ? 'Light theme' : 'Dark theme'),
               onTap: () => {
                 AppStore.setDark(!AppStore.dark);
               },
@@ -335,6 +342,7 @@ export struct AppShell {
               buttonSize: 36,
               iconSize: 16,
               color: palette().mutedForeground,
+              hint: t('About'),
               onTap: () => {
                 this.aboutOpen = true;
               },
@@ -346,6 +354,8 @@ export struct AppShell {
             .height(40)
             .justifyContent(FlexAlign.Center)
             .borderRadius(6)
+            // AppShell.tsx:123 - the header's GitHub link.
+            .bindTips(t('GitHub'), HOVER_TIPS)
             .onClick(() => {
               this.openGithub();
             })
@@ -420,6 +430,8 @@ export struct AppShell {
           .borderColor(palette().border)
           .shadow({ radius: 8, color: '#22000000', offsetY: 2 })
           .margin({ right: 16, bottom: 16 + this.safeBottom })
+          // HelpMenu.tsx:31 - the trigger's `title`.
+          .bindTips(t('Help'), HOVER_TIPS)
           .onClick(() => {
             this.helpOpen = true;
           })
@@ -582,6 +594,9 @@ export struct AppShell {
             small: true,
             iconPath: UPLOAD,
             disabled: this.uploading,
+            // MediaDropdown.tsx:189 - which formats are accepted, before the
+            // file picker opens.
+            hint: t('Upload a PNG, JPEG or WebP image of your floor plan. A photo of a sketch works fine.'),
             onTap: () => {
               this.upload();
             },

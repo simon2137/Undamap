@@ -27,6 +27,7 @@ import {
   CheckboxRow,
   FormRow,
   HelpDot,
+  HOVER_TIPS,
   IconButton,
   ModalFrame,
   NumberField,
@@ -428,6 +429,8 @@ struct HeatmapTileView {
             iconSize: 16,
             bg: palette().popover,
             bordered: false,
+            // HeatmapImage.tsx:27 / :36 - the two overlay buttons.
+            hint: t('Enlarge'),
             onTap: () => {
               this.onEnlarge();
             },
@@ -438,6 +441,7 @@ struct HeatmapTileView {
             iconSize: 16,
             bg: palette().popover,
             bordered: false,
+            hint: t('Download PNG'),
             onTap: () => {
               this.savePng();
             },
@@ -752,6 +756,8 @@ struct EnlargedHeatmap {
             iconSize: 16,
             bg: '#00000000',
             disabled: this.zoom <= MIN_ZOOM,
+            // ZoomPanViewport.tsx:84 / :103 / :114.
+            hint: t('Zoom out (-)'),
             onTap: () => {
               this.stepZoom(-1);
             },
@@ -767,6 +773,7 @@ struct EnlargedHeatmap {
             iconSize: 16,
             bg: '#00000000',
             disabled: this.zoom >= MAX_ZOOM,
+            hint: t('Zoom in (+)'),
             onTap: () => {
               this.stepZoom(1);
             },
@@ -777,6 +784,7 @@ struct EnlargedHeatmap {
             iconSize: 16,
             bg: '#00000000',
             disabled: this.zoom <= MIN_ZOOM,
+            hint: t('Fit to view (0)'),
             onTap: () => {
               this.resetView();
             },

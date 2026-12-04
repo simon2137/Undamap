@@ -59,6 +59,7 @@ import {
   AppInput,
   AppSwitch,
   CheckboxRow,
+  HOVER_TIPS,
   TEXT_LG,
   TEXT_SM,
   TEXT_XS,
@@ -1399,6 +1400,9 @@ export struct PointsTab {
       .onClick(() => {
         this.startLabelEdit(row);
       })
+      // PointLabel.tsx:43 - the whole name button carries the `title`, not
+      // just the pencil.
+      .bindTips(t('Rename this point'), HOVER_TIPS)
       .accessibilityText(t('Rename this point'))
     }
   }
